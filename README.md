@@ -22,6 +22,7 @@ We chose the Chinese name **知行日新** by combining two ideas.
 | This repository | Reusable setup scripts, documentation, a fictional [example board](examples/example-task.canvas) and [synthetic checks](tests/synthetic/README.md) |
 | Knowledge Workspace at `~/Knowledge/Personal/` | Your private Obsidian vault with working boards, daily notes, decisions, evidence and lessons |
 | `~/.local/share/agent-workspace/` | The local Claude-Mem software bundle and its dependencies |
+| `~/.local/bin/dagu` | The standalone scheduler executable |
 
 Keep the vault outside the checkout. The installer copies the example into the vault once if it’s missing. Edit that copy in Obsidian. The installer leaves your edits in place and never copies anything back into Git.
 
@@ -40,7 +41,7 @@ Inspired by [Dewei Zhai’s account of working with agents](https://lnkd.in/p/gW
 
 ## Try the first practice
 
-The installer prepares a local workspace on Apple Silicon Macs. You can start with Obsidian alone. See the [setup guide](install/README.md) for prerequisites, the optional Claude-Mem bundle and installation checks.
+The installer prepares a local workspace on Apple Silicon Macs. You can start with Obsidian alone. See the [setup guide](install/README.md) for prerequisites, the optional Claude-Mem bundle, the Dagu scheduler and installation checks.
 
 ```bash
 ./install/install-obsidian.sh
@@ -50,7 +51,16 @@ Follow [Obsidian tips for Mac](docs/obsidian-tips.md) to launch the app, check p
 
 Before you start, write down the question and the evidence. Afterward, record what you decided and why. Reopen the board tomorrow and see if you can resume without rereading the chat.
 
-**Current scope** — The board is manual. Live conversation capture, automatic note generation, scheduling, autonomous work and team sharing are off. The installer starts no agents and calls no models.
+## Prepare the local scheduler
+
+The [Dagu setup guide](install/README.md#set-up-the-local-scheduler) covers installation, version checks and an optional test using a disposable workflow.
+
+```bash
+./install/install-dagu.sh
+./install/install-dagu.sh --check
+```
+
+**Current scope** — The board is manual. The installer starts no services and creates no schedules. Live conversation capture, automatic notes, agents and team sharing remain off.
 
 ## License
 

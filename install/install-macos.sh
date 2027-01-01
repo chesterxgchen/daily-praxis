@@ -1,5 +1,5 @@
 #!/bin/bash
-# Install the local Practice 1 tools, or check them without installing.
+# Install the local Daily Praxis tools, or check them without installing.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 case "${1:-}" in
@@ -11,3 +11,4 @@ esac
 
 "$here/install-obsidian.sh" "$@"
 "$here/install-claude-mem.sh" "$@"
+"$here/install-dagu.sh" "$@"
