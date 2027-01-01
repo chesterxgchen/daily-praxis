@@ -49,3 +49,7 @@ The installer prepares a local workspace on Apple Silicon Macs. You can start wi
 Open `~/Knowledge/Personal` as a vault in Obsidian. Duplicate `Boards/example-task.canvas` for a real task. Before you start, write down the question and the evidence. Afterward, record what you decided and why. Reopen the board tomorrow and see if you can resume without rereading the chat.
 
 **Current scope** — The board is manual. Live conversation capture, automatic note generation, scheduling, autonomous work and team sharing are off. The installer starts no agents and calls no models.
+
+## License
+
+Daily Praxis is licensed under the [Apache License, Version 2.0](LICENSE). Third-party software installed by the setup scripts remains subject to its own licenses.
