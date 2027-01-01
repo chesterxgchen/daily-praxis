@@ -17,3 +17,6 @@ node_modules/
 *.db
 *.db-*
 *.jsonl
+
+# User-specific vault path for Task Board.
+/skills/task-board/workspace.txt

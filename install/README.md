@@ -16,6 +16,17 @@ Press **⌘ Space**, type **Obsidian**, then press **Return**. In Terminal, you 
 
 Follow [Obsidian tips for Mac](../docs/obsidian-tips.md) to open `~/Knowledge/Personal` as a vault, turn off Sync and Publish, check Restricted mode and duplicate `Boards/example-task.canvas`. The installer leaves existing boards and Obsidian preferences alone.
 
+## Optional skills for Codex and Claude Code
+
+The macOS installer leaves agent skills and client instructions alone. To add Task Board and No-BS Brief, run the separate [skills installer](install-skills.sh). It copies the skills into both clients’ user folders and preserves existing customizations.
+
+```bash
+./install/install-skills.sh
+./install/install-skills.sh --check
+```
+
+See the [skills guide](../docs/skills.md) for single-client installation, custom vault paths and first-use examples.
+
 ## Set up the local scheduler
 
 If Obsidian and Claude-Mem are already installed, run only the [Dagu installer](install-dagu.sh).

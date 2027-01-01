@@ -51,6 +51,17 @@ Follow [Obsidian tips for Mac](docs/obsidian-tips.md) to launch the app, check p
 
 Before you start, write down the question and the evidence. Afterward, record what you decided and why. Reopen the board tomorrow and see if you can resume without rereading the chat.
 
+## Optional bootstrap skills
+
+[Task Board](skills/task-board/SKILL.md) helps an agent resume the same Obsidian board across sessions. [No-BS Brief](skills/no-bs-brief/SKILL.md) turns the evidence into a recommendation and keeps your decision separate.
+
+```bash
+./install/install-skills.sh
+./install/install-skills.sh --check
+```
+
+This installs both skills for Codex and Claude Code. See the [skills guide](docs/skills.md) to select one client, choose another vault or try a worked example. Existing skill directories stay intact.
+
 ## Prepare the local scheduler
 
 The [Dagu setup guide](install/README.md#set-up-the-local-scheduler) covers installation, version checks and an optional test using a disposable workflow.
@@ -60,8 +71,8 @@ The [Dagu setup guide](install/README.md#set-up-the-local-scheduler) covers inst
 ./install/install-dagu.sh --check
 ```
 
-**Current scope** — The board is manual. The installer starts no services and creates no schedules. Live conversation capture, automatic notes, agents and team sharing remain off.
+**Current scope** — You can maintain boards manually or with an agent you invoke. The installers start no services or agents and create no schedules. Live capture, automatic notes and team sharing remain off.
 
 ## License
 
-Daily Praxis is licensed under the [Apache License, Version 2.0](LICENSE). Third-party software installed by the setup scripts remains subject to its own licenses.
+Daily Praxis uses the [Apache License, Version 2.0](LICENSE), except for [No-BS Brief](skills/no-bs-brief/SKILL.md), which retains its [MIT license](skills/no-bs-brief/LICENSE). Third-party software installed by the setup scripts remains subject to its own licenses.
