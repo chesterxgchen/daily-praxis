@@ -12,9 +12,9 @@ To check an existing installation without installing anything, run `./install/in
 
 ## Open the first board
 
-1. Launch Obsidian and select **Open folder as vault**. In the folder picker press **Command-Shift-G** and enter `~/Knowledge/Personal`.
-2. Open **Boards → example-task.canvas**. Canvas, Backlinks and Graph view are built in. Keep Restricted Mode enabled and leave Sync and Publish off for this vault.
-3. Create your own task boards in **Boards**. The **Daily** folder starts empty. The installer leaves existing board contents and Obsidian preferences alone.
+Press **⌘ Space**, type **Obsidian**, then press **Return**. In Terminal, you can also run `open -a Obsidian`.
+
+Follow [Obsidian tips for Mac](../docs/obsidian-tips.md) to open `~/Knowledge/Personal` as a vault, turn off Sync and Publish, check Restricted mode and duplicate `Boards/example-task.canvas`. The installer leaves existing boards and Obsidian preferences alone.
 
 ## Installation record
 

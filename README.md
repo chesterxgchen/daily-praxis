@@ -46,7 +46,9 @@ The installer prepares a local workspace on Apple Silicon Macs. You can start wi
 ./install/install-obsidian.sh
 ```
 
-Open `~/Knowledge/Personal` as a vault in Obsidian. Duplicate `Boards/example-task.canvas` for a real task. Before you start, write down the question and the evidence. Afterward, record what you decided and why. Reopen the board tomorrow and see if you can resume without rereading the chat.
+Follow [Obsidian tips for Mac](docs/obsidian-tips.md) to launch the app, check privacy settings and duplicate the example board for a real task.
+
+Before you start, write down the question and the evidence. Afterward, record what you decided and why. Reopen the board tomorrow and see if you can resume without rereading the chat.
 
 **Current scope** — The board is manual. Live conversation capture, automatic note generation, scheduling, autonomous work and team sharing are off. The installer starts no agents and calls no models.
 
