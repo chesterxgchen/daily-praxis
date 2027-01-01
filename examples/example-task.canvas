@@ -1,0 +1,63 @@
+{
+  "nodes": [
+    {
+      "id": "node0",
+      "type": "text",
+      "text": "**Source card**\n\n## Share lessons across companies\n\nCan companies improve independently owned agents while preserving proprietary scientific methods?",
+      "x": 0,
+      "y": 0,
+      "width": 390,
+      "height": 380
+    },
+    {
+      "id": "node1",
+      "type": "text",
+      "text": "**Team context**\n\n## Keep private evidence at its source\n\nShare the smallest approved finding that answers a question. Retain source records and private methods with their owner.",
+      "x": 0,
+      "y": 460,
+      "width": 390,
+      "height": 380
+    },
+    {
+      "id": "node2",
+      "type": "text",
+      "text": "**Start today**\n\n## Draft a one-page comparison of what members share and what they keep private.\n\nDone when — List one reusable lesson and three types of information that remain local.\n\nLimits — Draft locally. Do not contact participants.",
+      "x": 510,
+      "y": 100,
+      "width": 390,
+      "height": 380
+    },
+    {
+      "id": "node3",
+      "type": "text",
+      "text": "## Outcome and evidence\n\nRecord what happened and what remains.",
+      "x": 1020,
+      "y": 150,
+      "width": 390,
+      "height": 225
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge0",
+      "fromNode": "node0",
+      "fromSide": "right",
+      "toNode": "node2",
+      "toSide": "left"
+    },
+    {
+      "id": "edge1",
+      "fromNode": "node1",
+      "fromSide": "right",
+      "toNode": "node2",
+      "toSide": "bottom"
+    },
+    {
+      "id": "edge2",
+      "fromNode": "node2",
+      "fromSide": "right",
+      "toNode": "node3",
+      "toSide": "left"
+    }
+  ]
+}

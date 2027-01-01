@@ -1,0 +1,19 @@
+.DS_Store
+node_modules/
+.env
+.env.*
+!.env.example
+
+# Local data belongs outside this checkout.
+.obsidian/
+.claude-mem/
+/Knowledge/
+/Personal/
+/Boards/
+/Daily/
+/vault/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.jsonl
