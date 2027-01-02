@@ -1,0 +1,6 @@
+# This manual example uses canned replies. The demo script supplies synthetic snapshots.
+working_dir: /tmp
+timeout_sec: 30
+steps:
+  - id: draft
+    run: python3 /workflow/run.py --demo --queue example --source /tmp/source.json --state /tmp/state --role /workflow/role.md --limit 2 --agent reviewer
