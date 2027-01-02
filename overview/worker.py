@@ -84,15 +84,17 @@ class Worker:
         data["demo"] = self.demo
         data["chat"] = "demo" if self.demo else "live" if self.budget else "disabled"
         if self.budget and data.get("calls") is None:
-            data.update(chat="disabled", chat_error="Wait for a successful budget check before asking.")
+            data.update(
+                chat="disabled", chat_error="Wait for a successful budget check before asking or reviewing."
+            )
         elif self.budget:
             try:
                 data["calls"] = self.budget.used(self.state)
-            except (OSError, ValueError):
+            except (OSError, ValueError, RecursionError):
                 data.update(
                     chat="disabled",
                     calls=None,
-                    chat_error="Check the shared daily budget file and permissions.",
+                    chat_error="Check the shared daily budget file and permissions, then refresh the overview.",
                 )
         # An unsuccessful check can preserve last-known records. Keep them visible but lock review.
         fetched = data.get("fetched_at")
@@ -103,7 +105,10 @@ class Worker:
             <= self.max_age
         )
         data["reviewable"] = bool(
-            fresh and data["status"] in ("ok", "waiting", "baseline") and not data.get("error")
+            fresh
+            and data.get("calls") is not None
+            and data["status"] in ("ok", "waiting", "baseline")
+            and not data.get("error")
         )
         with self.connect() as db:
             verified = {
@@ -186,6 +191,8 @@ class Worker:
         return {"ok": True}
 
     def decide(self, data, draft, choice):
+        if data.get("calls") is None:
+            raise Refused(data.get("chat_error") or "Wait for a successful budget check before reviewing.")
         if not data["reviewable"] or not draft["current"]:
             raise Refused("Wait for a successful check and select a current draft.")
         ref = draft["version"]
@@ -233,7 +240,7 @@ class Worker:
                     raise Refused("This record is too long to send. Select a smaller record.")
                 try:
                     reserved = self.budget.reserve(self.state, data["limit"])
-                except (ValueError, OSError):
+                except (ValueError, OSError, RecursionError):
                     raise Refused("Cannot reserve a model call. Check the shared daily budget.") from None
                 if not reserved:
                     raise Refused("Today's shared model budget is exhausted.")

@@ -96,6 +96,26 @@ class WorkerTests(unittest.TestCase):
         self.assertNotIn("Earlier question", prompt)
         self.assertNotIn("Private answer", prompt)
 
+    def test_budget_failure_between_polls_blocks_decisions_including_stale_buttons(self):
+        self.data.update(demo=False)
+        self.save()
+        budget = Mock()
+        budget.used.return_value = 0
+        self.worker = Worker("issues", self.state, budget=budget)
+        self.decide("Verified")
+        for failure in (FileNotFoundError(), ValueError(), PermissionError()):
+            with self.subTest(failure=type(failure).__name__):
+                budget.used.side_effect = failure
+                self.assertFalse(self.worker.summary()["reviewable"])
+                for choice in ("Accepted", "Rejected", "Changes requested"):
+                    with self.assertRaisesRegex(Refused, "budget"):
+                        self.decide(choice)
+                self.assertEqual(self.detail()["record"]["decision"], "Verified")
+        budget.used.side_effect = None
+        self.decide("Accepted")
+        self.assertEqual(self.detail()["record"]["decision"], "Accepted")
+        budget.reserve.assert_not_called()
+
     def test_missing_budget_keeps_diagnostics_without_enabling_a_call(self):
         self.data.update(
             demo=False,

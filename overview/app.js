@@ -252,7 +252,8 @@ function draftDetail(node, a, d) {
     row("Verified", d.verified ? "Yes" : "Pending"),
     row("Owner decision", decision && decision !== "Verified" ? decision : "Pending"),
   );
-  if (!canReview) node.append(el("p", "", "Review requires a current draft and a recent successful check."));
+  if (!canReview)
+    node.append(el("p", "", a.chat_error || "Review requires a current draft and a recent successful check."));
   else if (!decision || decision === "Verified") {
     const controls = el("div", "actions");
     for (const [label, text] of [
@@ -391,7 +392,7 @@ function render() {
       row("Model calls", r.calls == null ? "Unavailable" : r.calls + " / " + r.limit),
     );
     if (!r.reviewable && !error)
-      node.append(el("p", "", "Waiting for a recent successful check before review."));
+      node.append(el("p", "", r.chat_error || "Waiting for a recent successful check before review."));
     if (a.runs.length) node.append(jump("runs", a.runs.at(-1).id, "Latest workflow check"));
   } else if (group === "items") evidence(node, r);
   else if (group === "drafts") draftDetail(node, a, r);
