@@ -12,7 +12,7 @@ client = Path(sys.argv[0]).name
 other = "claude" if client == "codex" else "codex"
 assert not Path("/usr/local/bin", other).exists()
 assert not Path("/run/secrets").exists()
-assert not Path("/run/credential").exists()
+assert not Path("/run/credentials").exists()
 assert "fixture-refresh" not in str(os.environ)
 assert "GH_TOKEN" not in os.environ
 assert Path.home() == Path.cwd()
@@ -25,6 +25,7 @@ assert prompt not in sys.argv
 assert "--timeout" not in sys.argv
 
 auth = {"CODEX_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CODEX_HOME"}
+answer = client + " reply"
 slow_login = prompt in ("login-deadline", "login-interrupt", "login-terminate")
 if prompt.startswith("login-"):
     expected = "fixture-login-cancellation" if slow_login else "fixture-" + prompt
@@ -36,17 +37,33 @@ if prompt.startswith("login-"):
         refreshed = datetime.fromisoformat(login["last_refresh"])
         assert refreshed.utcoffset() == timezone.utc.utcoffset(None)
         assert abs(time.time() - refreshed.timestamp()) < 30
+        credentials = [login["tokens"][name] for name in ("access_token", "id_token", "account_id")]
         assert login["tokens"]["account_id"] == "test-account"
         assert login["tokens"]["access_token"].endswith("." + expected)
         assert login["tokens"]["refresh_token"] == "" and "fixture-refresh" not in str(login)
     else:
         assert auth.intersection(os.environ) == {"CLAUDE_CODE_OAUTH_TOKEN"}
+        credentials = [os.environ["CLAUDE_CODE_OAUTH_TOKEN"]]
         assert os.environ["CLAUDE_CODE_OAUTH_TOKEN"] == expected
         assert Path(os.environ["CLAUDE_CONFIG_DIR"]) == Path.home().parent / "config"
 else:
     variable = "CODEX_API_KEY" if client == "codex" else "ANTHROPIC_API_KEY"
+    credentials = [os.environ[variable]]
     assert auth.intersection(os.environ) == {variable}
     assert os.environ[variable] == key + ("-new" if prompt == "rotated" else "")
+
+if prompt == "login-echo":
+    # The host rotates the file while this request is in flight.
+    state = Path("/var/lib/praxis")
+    (state / "echo-started").touch()
+    for _ in range(200):
+        if (state / "echo-resume").exists():
+            break
+        time.sleep(0.05)
+    else:
+        sys.exit(1)
+if prompt in ("echo-key", "login-echo"):
+    answer = "echo " + " ".join(credentials) + " end"
 
 if slow_login:
     Path("/var/lib/praxis", prompt).touch()
@@ -66,13 +83,11 @@ if client == "codex":
     assert "--ephemeral" in sys.argv and "shell_tool" in sys.argv
     print("intermediate output")
     if prompt != "missing":
-        Path(sys.argv[sys.argv.index("--output-last-message") + 1]).write_text(client + " reply")
+        Path(sys.argv[sys.argv.index("--output-last-message") + 1]).write_text(answer)
 else:
     assert "--no-session-persistence" in sys.argv and "--strict-mcp-config" in sys.argv
     assert sys.argv[sys.argv.index("--tools") + 1] == ""
     if prompt == "invalid":
         print("private diagnostic")
     else:
-        print(
-            json.dumps({"subtype": "success", "is_error": prompt == "missing", "result": client + " reply"})
-        )
+        print(json.dumps({"subtype": "success", "is_error": prompt == "missing", "result": answer}))

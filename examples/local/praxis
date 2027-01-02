@@ -31,16 +31,16 @@ case "$PRAXIS_AGENT" in
   *) echo "Write codex or claude to the client file." >&2; exit 1 ;;
 esac
 # Private, literal lines only. Never source shell code or inherit a login token.
-export PRAXIS_SOURCE PRAXIS_KIND PRAXIS_ACCOUNT
-PRAXIS_SOURCE="$PWD/secrets/$PRAXIS_AGENT.key"
+export PRAXIS_SOURCE_DIR PRAXIS_FILENAME PRAXIS_KIND PRAXIS_ACCOUNT
+source_file="$PWD/secrets/$PRAXIS_AGENT.key"
 PRAXIS_KIND="$PRAXIS_AGENT-key"
 PRAXIS_ACCOUNT=
 invalid() {
   echo "Check secrets/credential for a matching type, absolute path and (for codex-login) account ID." >&2
   exit 1
 }
-if [[ $EUID == 0 || -L secrets || -L secrets/credential || -L state ]]; then
-  echo "Run as a regular user without symlinks in secrets or state." >&2
+if [[ $EUID == 0 || -L secrets || -L secrets/credential || -L state || -L dags || -L roles ]]; then
+  echo "Run as a regular user with real secrets, state, dags and roles directories." >&2
   exit 1
 fi
 if [[ -e secrets/credential ]]; then
@@ -57,13 +57,43 @@ if [[ -e secrets/credential ]]; then
     *) invalid ;;
   esac
   PRAXIS_KIND=${settings[0]}
-  PRAXIS_SOURCE=${settings[1]}
+  source_file=${settings[1]}
 fi
-if [[ $PRAXIS_SOURCE != /* || ! -f $PRAXIS_SOURCE || -L $PRAXIS_SOURCE ]]; then
+if [[ $source_file != /* || ! -f $source_file || -L $source_file ]]; then
   echo "Select an existing private credential file without a symlink." >&2
   exit 1
 fi
 mkdir -p state
+
+# Resolve directory aliases before Compose sees the path. Compare device and
+# inode at every level so case variants also match on a case-insensitive host.
+PRAXIS_FILENAME=${source_file##*/}
+PRAXIS_SOURCE_DIR=$(CDPATH= cd -P -- "${source_file%/*}" && pwd -P) || invalid
+[[ $PRAXIS_SOURCE_DIR/$PRAXIS_FILENAME -ef $source_file ]] || invalid
+ancestor=$PRAXIS_SOURCE_DIR
+while [[ -n $ancestor ]]; do
+  if [[ $ancestor -ef state || $ancestor -ef roles || $ancestor -ef dags ]]; then
+    echo "Keep credentials outside the worker's state, roles and dags directories." >&2
+    exit 1
+  fi
+  ancestor=${ancestor%/*}
+done
+
+# Only the offline reader sees this directory. Never mount a CLI home.
+private_dir_required() {
+  echo "Use secrets/ or a dedicated private directory containing only the credential." >&2
+  exit 1
+}
+for home in / "$PWD" "$HOME" "$HOME/.codex" "$HOME/.claude" "${CODEX_HOME:-}" "${CLAUDE_CONFIG_DIR:-}"; do
+  if [[ $PRAXIS_SOURCE_DIR -ef $home ]]; then private_dir_required; fi
+done
+if [[ ! $PRAXIS_SOURCE_DIR -ef secrets ]]; then
+  shopt -s dotglob nullglob
+  for entry in "$PRAXIS_SOURCE_DIR"/*; do
+    [[ ! -L $entry && $entry -ef $source_file ]] || private_dir_required
+  done
+  shopt -u dotglob nullglob
+fi
 
 # A one-off check or prompt must not change the running agent's reader or schedules.
 project="daily-praxis-probe-$name-$$"

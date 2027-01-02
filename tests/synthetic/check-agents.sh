@@ -34,6 +34,29 @@ reject() {
   fi
 }
 
+check_source_paths() {
+  local folder alias
+  for folder in state roles dags; do
+    mkdir -p "$folder/nested"
+    echo fixture-codex >"$folder/nested/key"
+    ln -s "$PWD/$folder" "alias-$folder"
+    for alias in "$folder" "alias-$folder" "$(echo "$folder" | tr '[:lower:]' '[:upper:]')"; do
+      [[ -d $alias ]] || continue  # Uppercase aliases only exist on case-insensitive hosts.
+      printf '%s\n' codex-key "$PWD/$alias/nested/key" >secrets/credential
+      reject ./praxis check
+      grep -q "outside the worker" "$work/err"
+    done
+    mv "$folder/nested/key" "saved-$folder"
+  done
+  mkdir "$work/cli-home"
+  echo fixture-codex >"$work/cli-home/key"
+  printf '%s\n' codex-key "$work/cli-home/key" >secrets/credential
+  reject env CODEX_HOME="$work/cli-home" ./praxis check
+  grep -q "dedicated private directory" "$work/err"
+  mv secrets/credential saved-credential
+  echo "PASS rejected worker mounts, aliases and CLI home"
+}
+
 for client in codex claude; do
   mkdir "$work/$client-$suffix"
   cd "$work/$client-$suffix"
@@ -58,6 +81,7 @@ YAML
   printf 'unknown\n' >client
   reject ./praxis check
   echo "$client" >client
+  if [[ $client == codex ]]; then check_source_paths; fi
   reject ./praxis check
   echo fixture-codex >secrets/codex.key
   echo fixture-claude >secrets/claude.key
@@ -82,6 +106,7 @@ YAML
   echo "PASS $client workflow discovery and invalid workflow rejection"
 
   [[ $(echo 'input with $ and *' | ./praxis ask) == "$client reply" ]]
+  [[ $(./praxis ask <<<echo-key) == "echo [REDACTED] end" ]]
   reject ./praxis ask --timeout 0 <<<test
   grep -qF -- '--timeout must be a positive' "$work/err"
   reject ./praxis ask --timeout 1 <<<slow
@@ -108,7 +133,7 @@ for client in codex claude; do
   echo "PASS $client kept its history across a restart"
 done
 
-# Use the same running scheduler across updates, including atomic rename over the bind.
+# Keep the scheduler running across updates, including atomic replacements.
 run_agent() {
   PRAXIS_AGENT=$client compose exec -T scheduler praxis-agent "$@"
 }
@@ -128,6 +153,34 @@ JSON
 JSON
   fi
   mv secrets/new "secrets/login file"
+}
+check_log_redaction() {
+  local pid i expected="echo [REDACTED] end"
+  if [[ $client == codex ]]; then expected="echo [REDACTED] [REDACTED] [REDACTED] end"; fi
+  write_login echo
+  echo login-echo >roles/echo
+  cat >dags/redaction.yaml <<'YAML'
+working_dir: ..
+steps:
+  - id: echo
+    run: praxis-agent < roles/echo
+YAML
+  compose exec -T scheduler dagu start dags/redaction.yaml >"$work/out" 2>"$work/err" &
+  pid=$!
+  for i in {1..100}; do
+    if [[ -f state/echo-started ]]; then break; fi
+    sleep 0.1
+  done
+  write_login renewed
+  touch state/echo-resume
+  wait "$pid"
+  [[ -f state/echo-started ]]
+  grep -rFq --include='*.out' "$expected" state/dagu/logs/redaction
+  if grep -rEq 'fixture-login-echo|fixture-id|test-account' state/dagu/logs/redaction "$work/out" "$work/err"; then
+    echo "Credential reached the workflow logs" >&2
+    exit 1
+  fi
+  echo "PASS $client redacted the original credential after in-flight rotation"
 }
 check_cancellation() {
   # Hold the login constant while exercising three independent cancellation paths.
@@ -197,7 +250,17 @@ for client in codex claude; do
   reject run_agent --check
   grep -q 'mode 0600' "$work/err"
   chmod 0600 "secrets/$client.key"
-  echo "PASS $client API key rotation and permissions recheck"
+  echo "fixture-$client-new" >secrets/alternative
+  ln -s alternative secrets/new
+  mv secrets/new "secrets/$client.key"
+  reject run_agent --check
+  ln secrets/alternative secrets/new
+  mv secrets/new "secrets/$client.key"
+  reject run_agent --check
+  echo "fixture-$client-new" >secrets/new
+  mv secrets/new "secrets/$client.key"
+  [[ $(run_agent <<<rotated) == "$client reply" ]]
+  echo "PASS $client rotation rejects symbolic links, hard links and unsafe permissions, then recovers"
   ./praxis stop
   write_login one
   printf '%s\n' "$client-login" "$PWD/secrets/login file" >secrets/credential
@@ -220,7 +283,7 @@ for client in codex claude; do
   echo '{"fixture-invalid":true}' >"secrets/login file"
   reject run_agent --check
   grep -q 'Invalid credential' "$work/err"
-  write_login renewed
+  PRAXIS_AGENT=$client check_log_redaction
   [[ $(run_agent <<<login-renewed) == "$client reply" ]]
   PRAXIS_AGENT=$client compose exec -T scheduler bash -ec '! compgen -G "/tmp/praxis-*"'
   echo "PASS $client login rotation, expiry, validation, renewal and cleanup"
@@ -230,13 +293,14 @@ done
 client=claude
 cd "$work/$client-$suffix"
 ./praxis stop
-echo fixture-login-opaque >secrets/shared
-printf '%s\n' claude-oauth "$PWD/secrets/shared" >secrets/credential
+mkdir "$work/shared"
+echo fixture-login-opaque >"$work/shared/token"
+printf '%s\n' claude-oauth "$work/shared/token" >secrets/credential
 ./praxis start
 [[ $(run_agent <<<login-opaque) == "claude reply" ]]
-echo fixture-login-replaced >secrets/new
-mv secrets/new secrets/shared
+echo fixture-login-replaced >"$work/shared/new"
+mv "$work/shared/new" "$work/shared/token"
 [[ $(run_agent <<<login-replaced) == "claude reply" ]]
-printf '%s\n' codex-key "$PWD/secrets/shared" >secrets/credential
+printf '%s\n' codex-key "$work/shared/token" >secrets/credential
 reject ./praxis check
 echo "PASS shared Claude OAuth file rotation and cross-client rejection"

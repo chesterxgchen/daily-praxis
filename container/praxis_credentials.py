@@ -12,7 +12,7 @@ import stat
 import sys
 import time
 
-SOURCE = Path("/run/credential")
+SOURCE_DIR = Path("/run/credentials")
 CHANNEL = Path("/run/praxis")
 SOCKET = CHANNEL / "access.sock"
 LIMIT = 128 * 1024
@@ -99,11 +99,12 @@ def project(raw, kind, account):
 class Request(socketserver.StreamRequestHandler):
     def handle(self):
         try:
-            response = project(read_source(SOURCE), self.server.kind, self.server.account)
-        except FileNotFoundError:
-            # Docker must remount an atomically replaced single-file bind.
-            self.server.remount = True
-            return
+            directory = SOURCE_DIR.stat()
+            if directory.st_uid != os.getuid() or directory.st_mode & 0o077:
+                raise CredentialError(
+                    "Use a credential directory owned by the deployment user with mode 0700."
+                )
+            response = project(read_source(self.server.source), self.server.kind, self.server.account)
         except CredentialError as exc:
             response = {"error": str(exc)}
         except OSError:
@@ -115,7 +116,9 @@ class Request(socketserver.StreamRequestHandler):
             pass
 
 
-def serve(kind, account):
+def serve(kind, account, filename):
+    if filename in ("", ".", "..") or Path(filename).name != filename:
+        sys.exit("Expected one credential filename.")
     os.umask(0o077)
     path = Path("/var/lib/praxis") / SOCKET.name
     if path.is_socket():
@@ -123,12 +126,10 @@ def serve(kind, account):
     with socketserver.UnixStreamServer(str(path), Request) as server:
         server.kind = kind
         server.account = account
-        server.remount = False
-        server.timeout = 1
-        while not server.remount and SOURCE.is_file() and SOURCE.stat().st_nlink:
-            server.handle_request()
-    # restart: unless-stopped reopens the host path without restarting the scheduler.
-    sys.exit(1)
+        # Open the leaf on every request. Docker never resolves a replacement
+        # symlink on the host because the bind is the directory, not the file.
+        server.source = SOURCE_DIR / filename
+        server.serve_forever()
 
 
 def request_access(client):
@@ -140,7 +141,7 @@ def request_access(client):
             raise CredentialError("Cannot read the selected agent's API key.") from None
         return project(raw, client + "-key", None)
 
-    # Wait briefly for startup or a remount. No cached credential or alternative source.
+    # Wait briefly for reader startup. No cached credential or alternative source.
     for attempt in range(7):
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
@@ -162,6 +163,7 @@ def request_access(client):
 
 
 def environment(client, home):
+    """Return CLI settings and the exact secrets to redact for this invocation."""
     access = request_access(client)
     if access["kind"] == "codex-login":
         auth = {
@@ -178,11 +180,11 @@ def environment(client, home):
         }
         with open(home / "auth.json", "x", opener=lambda name, flags: os.open(name, flags, 0o600)) as f:
             json.dump(auth, f)
-        return {"CODEX_HOME": str(home)}
+        return {"CODEX_HOME": str(home)}, (access["access"], access["id"], access["account"])
     env = {VARIABLES[access["kind"]]: access["value"]}
     if client == "claude":
         env["CLAUDE_CONFIG_DIR"] = str(home)
-    return env
+    return env, (access["value"],)
 
 
 if __name__ == "__main__":

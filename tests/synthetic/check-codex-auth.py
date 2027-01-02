@@ -45,7 +45,7 @@ with HTTPServer(("127.0.0.1", 0), Provider) as server, tempfile.TemporaryDirecto
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}"
     with patch.object(praxis_credentials, "request_access", return_value=ACCESS):
-        auth = praxis_credentials.environment("codex", Path(home))
+        auth, _ = praxis_credentials.environment("codex", Path(home))
     subprocess.run(
         [
             "codex",

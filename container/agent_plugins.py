@@ -159,13 +159,16 @@ def main():
         home = Path(tmp) / "config"
         work.mkdir()
         home.mkdir()
-        auth = environment(client, home)
+        auth, secrets = environment(client, home)
         if args.check:
             print(f"{client} credential readable. Provider access unverified.")
             return
         answer = PLUGINS[client](prompt, args.model, auth, work, args.timeout)
     if not isinstance(answer, str) or not answer.strip():
         raise AgentError("Empty agent response.")
+    # Keep the original values even if the host rotated the file during the call.
+    for secret in sorted(secrets, key=len, reverse=True):
+        answer = answer.replace(secret, "[REDACTED]")
     print(answer.strip())
 
 

@@ -30,12 +30,18 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    command: ["python3", "-B", "/usr/local/bin/praxis_credentials.py", "${PRAXIS_KIND:-unused}", "${PRAXIS_ACCOUNT:-}"]
+    command:
+      - python3
+      - -B
+      - /usr/local/bin/praxis_credentials.py
+      - "${PRAXIS_KIND:-unused}"
+      - "${PRAXIS_ACCOUNT:-}"
+      - "${PRAXIS_FILENAME:-unused}"
     volumes:
       - channel:/var/lib/praxis
       - type: bind
-        source: ${PRAXIS_SOURCE:-./secrets/unused}
-        target: /run/credential
+        source: ${PRAXIS_SOURCE_DIR:-./secrets}
+        target: /run/credentials
         read_only: true
         bind:
           create_host_path: false
