@@ -30,6 +30,7 @@ COMMENT = {
     "created_at": ISSUE["updated_at"],
 }
 KEY = "synthetic-credential"
+PR = dict(ISSUE, head={"sha": "a" * 40}, base={"sha": "b" * 40}, draft=False, changed_files=0)
 
 
 class FetchTests(unittest.TestCase):
@@ -114,13 +115,91 @@ class FetchTests(unittest.TestCase):
 
     def test_issue_pagination_omits_prs(self):
         with patch.object(fetch, "PAGE_SIZE", 2):
-            result = self.snapshot(
-                ISSUES, [[{"pull_request": {}}, dict(ISSUE, comments=1)], [COMMENT], [dict(ISSUE, number=2)]]
-            )
+            pages = [[{"number": 3, "pull_request": {}}, dict(ISSUE, comments=1)], [dict(ISSUE, number=2)]]
+            result = self.snapshot(ISSUES, [*pages, [COMMENT], *pages])
+            self.assertEqual([c.kwargs.get("page") for c in self.api.call_args_list], [1, 2, None, 1, 2])
         self.assertEqual([r["id"] for r in result], ["1", "2"])
         self.assertEqual(result[0]["comments"][0]["author"], "writer")
         self.assertEqual(self.api.call_args.kwargs["page"], 2)
         self.assertEqual(self.api.call_args.args[2], "Bearer " + KEY)
+
+    def test_github_page_shift_rejects_silent_omission(self):
+        issues = [dict(ISSUE, number=i) for i in range(1, 103)]
+
+        def closing_queue(host, path, auth, **params):
+            start = (params["page"] - 1) * 100
+            page = issues[start : start + 100]
+            if len(issues) == 102:
+                issues.pop(0)  # #101 moves onto the first page before page two is read.
+            return page
+
+        self.snapshot(ISSUES, closing_queue, error="changed during")
+        self.assertIn("next scheduled poll", json.loads(self.output.read_text())["error"]["next"])
+
+    def test_github_rechecks_even_an_empty_final_page(self):
+        with patch.object(fetch, "PAGE_SIZE", 2):
+            two = [ISSUE, dict(ISSUE, number=2)]
+            self.snapshot(ISSUES, [two, [], two, [dict(ISSUE, number=3)]], error="changed during")
+            self.snapshot(ISSUES, [two, [], two[::-1], []], error="changed during")
+
+    def test_pr_changes_after_check_run_lookup_invalidate_snapshot(self):
+        for change in (
+            {"state": "closed"},
+            {"merged": True},
+            {"merged_at": ISSUE["updated_at"]},
+            {"draft": True},
+            {"title": "Edited"},
+            {"body": "New content"},
+            {"assignee": {"login": "reviewer"}},
+            {"labels": []},
+            {"updated_at": "2026-01-01T12:00:00Z"},
+            {"head": {"sha": "c" * 40}},
+            {"base": {"sha": "d" * 40}},
+        ):
+            with self.subTest(change=change):
+                latest = PR.copy()
+
+                def api(host, path, auth, **params):
+                    if path.endswith("/pulls"):
+                        return [PR]
+                    if path.endswith("check-runs"):
+                        latest.update(change)
+                        return {"check_runs": [], "total_count": 0}
+                    if path.endswith("/pulls/1"):
+                        return latest.copy()
+                    return []
+
+                self.snapshot(PULLS, api, error="changed during")
+
+    def test_review_commit_changes_revision_and_identifies_stale_approval(self):
+        review = dict(COMMENT, state="APPROVED")
+
+        def api(host, path, auth, **params):
+            if path.endswith("/pulls"):
+                return [PR]
+            if path.endswith("/reviews"):
+                return [review]
+            if path.endswith("check-runs"):
+                return {"check_runs": [], "total_count": 0}
+            if path.endswith("/pulls/1"):
+                return PR
+            return []
+
+        revisions = set()
+        for head, expected in (
+            (None, "unknown"),
+            ("a" * 40, "current"),
+            ("c" * 40, "stale"),
+            ("d" * 40, "stale"),
+        ):
+            if head:
+                review["commit_id"] = head
+            item = self.snapshot(PULLS, api)[0]
+            entry = item["reviews"][0]
+            self.assertEqual(entry["commit_id"], head)
+            self.assertEqual(entry["head_status"], expected)
+            revisions.add(item["revision"])
+        self.assertEqual(len(revisions), 4)
 
     def test_pr_review_evidence_and_revision(self):
         pr = dict(ISSUE, head={"sha": "a" * 40}, base={"sha": "b" * 40}, draft=False, changed_files=1)
@@ -138,8 +217,8 @@ class FetchTests(unittest.TestCase):
             [dict(COMMENT, path="demo", line=1)],
             [dict(COMMENT, state="COMMENTED")],
             [change],
-            pr,
             {"check_runs": [check], "total_count": 1},
+            pr,
         ]
         item = self.snapshot(PULLS, pages)[0]
         self.assertTrue(item["incomplete"])
@@ -149,7 +228,7 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(self.snapshot(PULLS, pages)[0]["revision"], item["revision"])
         check["conclusion"] = "failure"
         self.assertNotEqual(self.snapshot(PULLS, pages)[0]["revision"], item["revision"])
-        pages[5] = dict(pr, head={"sha": "c" * 40})
+        pages[6] = dict(pr, head={"sha": "c" * 40})
         self.snapshot(PULLS, pages, error="changed during")
 
     def test_jira_permission_preflight_and_cursor(self):
@@ -176,6 +255,90 @@ class FetchTests(unittest.TestCase):
         self.snapshot(JIRA, [fetch.http_failure(403)], error="403")
         self.assertEqual(self.api.call_count, 1)
 
+    def jira_text(self, description, comment):
+        fields = {
+            "summary": "Example",
+            "status": {"name": "Open"},
+            "updated": ISSUE["updated_at"],
+            "description": description,
+            "comment": {
+                "total": 1,
+                "comments": [{"id": "1", "created": ISSUE["updated_at"], "body": comment}],
+            },
+        }
+        return self.snapshot(
+            JIRA,
+            [
+                {"accountId": "example"},
+                {"key": "DEMO"},
+                {"issues": [{"key": "DEMO-1", "fields": fields}], "isLast": True},
+            ],
+        )[0]
+
+    def test_jira_rich_text_in_descriptions_and_comments(self):
+        doc = {
+            "type": "doc",
+            "content": [
+                {
+                    "type": "paragraph",
+                    "content": [
+                        {"type": "mention", "attrs": {"text": "@reader"}},
+                        {
+                            "type": "text",
+                            "text": " specs",
+                            "marks": [{"type": "link", "attrs": {"href": "https://example.org/specs"}}],
+                        },
+                        {"type": "hardBreak"},
+                        {"type": "inlineCard", "attrs": {"url": "https://example.org/ticket"}},
+                        {"type": "date", "attrs": {"timestamp": "1767225600000"}},
+                        {"type": "status", "attrs": {"text": "Ready"}},
+                    ],
+                },
+                {"type": "blockCard", "attrs": {"url": "https://example.org/board"}},
+                {"type": "codeBlock", "content": [{"type": "text", "text": "sample <code>"}]},
+                {"type": "paragraph", "content": [{"type": "text", "text": "After code"}]},
+            ],
+        }
+        item = self.jira_text(doc, doc)
+        self.assertFalse(item.get("incomplete"))
+        for text in (item["body"], item["comments"][0]["body"]):
+            for value in (
+                "@reader",
+                "specs",
+                "https://example.org/specs",
+                "https://example.org/ticket",
+                "https://example.org/board",
+                "2026-01-01",
+                "Ready",
+                "sample <code>",
+                "After code",
+            ):
+                self.assertIn(value, text)
+            self.assertIn("\nsample <code>\n", text)
+
+    def test_jira_flags_unsupported_or_missing_evidence(self):
+        for node in (
+            {"type": "media", "attrs": {"id": "not-fetched"}},
+            {"type": "futureNode"},
+            {"type": "doc"},
+            {"type": "text", "text": "broken mark", "marks": [None]},
+            {"type": "inlineCard", "attrs": "broken"},
+            None,
+            {"type": "mention", "attrs": {}},
+            {"type": "inlineCard", "attrs": {"data": {}}},
+            {"type": "text", "text": "link", "marks": [{"type": "link"}]},
+            {"type": "date", "attrs": {"timestamp": "bad"}},
+        ):
+            with self.subTest(node=node):
+                doc = {
+                    "type": "doc",
+                    "content": [{"type": "text", "text": "before"}, node, {"type": "text", "text": "after"}],
+                }
+                for item in (self.jira_text(doc, "OK"), self.jira_text("OK", doc)):
+                    self.assertTrue(item.get("incomplete"))
+                    self.assertIn("before", item["body"] + item["comments"][0]["body"])
+                    self.assertIn("after", item["body"] + item["comments"][0]["body"])
+
     def test_jira_scoped_token_gateway_and_search_warning(self):
         cloud_id = "12345678-0000-0000-0000-0123456789ab"
         config = dict(JIRA, cloud_id=cloud_id)
@@ -192,6 +355,19 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(self.api.call_args.args[1], f"/ex/jira/{cloud_id}/rest/api/3/search/jql")
         self.snapshot(dict(JIRA, cloud_id="../"), error="Invalid")
         self.api.assert_not_called()
+
+    def test_retry_after_distinguishes_secondary_rate_limit_from_permission_error(self):
+        self.connection.side_effect = None
+        response = self.connection.return_value.getresponse.return_value.__enter__.return_value
+        response.status = 403
+        headers = {"X-RateLimit-Remaining": "42", "Retry-After": "60"}
+        response.getheader.side_effect = headers.get
+        for reason in ("rate limit", "access denied"):
+            with self.assertRaises(fetch.Problem) as exc:
+                fetch.get("api.github.com", "/repos/example/sample/issues", KEY)
+            self.assertIn(reason, exc.exception.error["reason"])
+            headers.pop("Retry-After", None)
+        response.read.assert_not_called()
 
     def test_do_not_send_credentials_to_other_hosts_or_follow_redirects(self):
         self.snapshot(dict(JIRA, site="example.atlassian.net.evil.test"), error="Invalid")

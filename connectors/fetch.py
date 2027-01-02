@@ -80,7 +80,10 @@ def get(host, path, authorization, **params):
         connection.request("GET", path + "?" + urlencode(params), headers=headers)
         with connection.getresponse() as response:
             if response.status != 200:
-                raise http_failure(response.status, response.getheader("X-RateLimit-Remaining") == "0")
+                limited = response.getheader("X-RateLimit-Remaining") == "0" or (
+                    response.status == 403 and bool(response.getheader("Retry-After"))
+                )
+                raise http_failure(response.status, limited)
             body = response.read(MAX_BYTES + 1)
             require(len(body) <= MAX_BYTES)
             return json.loads(body)
@@ -107,6 +110,32 @@ def version(item):
     return item
 
 
+def changed(subject):
+    return Problem(
+        f"{subject} changed during the scan.", "Retry on the next scheduled poll for a consistent snapshot."
+    )
+
+
+def pr_metadata(row):
+    # The list and detail endpoints have different response shapes. Compare the
+    # common fields used for this snapshot, including the unabridged description.
+    return (
+        row["number"],
+        row["state"],
+        row["draft"],
+        row["title"],
+        row["body"],
+        row["updated_at"],
+        row["head"]["sha"],
+        row["base"]["sha"],
+        row["head"].get("ref"),
+        row["base"].get("ref"),
+        (row.get("assignee") or {}).get("login"),
+        (row.get("user") or {}).get("login"),
+        [label["name"] for label in row["labels"]],
+    )
+
+
 def github(config, auth):
     repo = config["repository"]
     require(re.fullmatch(r"[A-Za-z0-9-]+/(?!\.{1,2}$)[A-Za-z0-9_.-]+", repo))
@@ -116,9 +145,26 @@ def github(config, auth):
     def api(path, **params):
         return get("api.github.com", f"/repos/{repo}/{path}", auth, per_page=PAGE_SIZE, **params)
 
-    for page in range(1, MAX_PAGES + 1):
-        rows = api(endpoint, state="open", page=page, sort="created", direction="asc")
-        require(isinstance(rows, list))
+    def listing():
+        size = 0
+        for page in range(1, MAX_PAGES + 1):
+            rows = api(endpoint, state="open", page=page, sort="created", direction="asc")
+            require(isinstance(rows, list) and len(rows) <= PAGE_SIZE)
+            size += len(json.dumps(rows))
+            if size > MAX_BYTES:
+                raise too_many()
+            yield rows
+            if len(rows) < PAGE_SIZE:
+                return
+        raise too_many()
+
+    # Fetch consecutive pages first. Even PRs excluded from the issues queue
+    # occupy a position in GitHub's offset pagination.
+    pages = list(listing())
+    numbers = [row["number"] for rows in pages for row in rows]
+    if len(numbers) != len(set(numbers)):
+        raise changed("GitHub listing")
+    for rows in pages:
         for row in rows:
             if not pulls and "pull_request" in row:
                 continue
@@ -168,7 +214,15 @@ def github(config, auth):
                     item["comments"].append(
                         dict(discussion(comment), path=comment["path"], line=comment["line"])
                     )
-                item["reviews"] = [dict(discussion(r), state=r["state"]) for r in preview(prefix + "reviews")]
+                item["reviews"] = []
+                for review in preview(prefix + "reviews"):
+                    commit_id = review.get("commit_id")
+                    status = "unknown" if not commit_id else "current" if commit_id == sha else "stale"
+                    item["reviews"].append(
+                        dict(
+                            discussion(review), state=review["state"], commit_id=commit_id, head_status=status
+                        )
+                    )
                 item["files"] = []
                 remaining = 24000
                 for change in preview(prefix + "files"):
@@ -178,31 +232,103 @@ def github(config, auth):
                         item["incomplete"] = True
                     remaining -= len(file["patch"])
                     item["files"].append(file)
-                # Files are listed by PR number. Avoid associating a new diff with an old revision.
-                current = api(f"pulls/{number}")
-                if current["head"]["sha"] != sha or current["base"]["sha"] != row["base"]["sha"]:
-                    raise Problem("PR changed during the scan.", "Retry to read the latest revision.")
-                if current["changed_files"] != len(item["files"]):
-                    item["incomplete"] = True
                 item["checks"] = [
                     {key: run[key] for key in ("name", "status", "conclusion")}
                     for run in preview(f"commits/{sha}/check-runs", "check_runs")
                 ]
+                # The PR can close, merge or change without moving the head.
+                current = api(f"pulls/{number}")
+                if (
+                    current["state"] != "open"
+                    or current.get("merged")
+                    or current.get("merged_at")
+                    or pr_metadata(row) != pr_metadata(current)
+                ):
+                    raise changed("PR")
+                if current["changed_files"] != len(item["files"]):
+                    item["incomplete"] = True
             yield version(item)
-        if len(rows) < PAGE_SIZE:
-            return
-    raise too_many()
+    # One bounded cross-check. The caller publishes only after this generator
+    # completes, so a changed page boundary invalidates the entire scan.
+    if len(pages) > 1 and numbers != [row["number"] for rows in listing() for row in rows]:
+        raise changed("GitHub listing")
 
 
-def plain(node):
-    """Project Jira's document tree to text, without rendering embedded HTML."""
-    if node is None or isinstance(node, str):
-        return node or ""
-    if node["type"] == "text":
-        return node["text"]
-    return "".join(plain(c) for c in node.get("content", [])) + (
-        "\n" if node["type"] in ("paragraph", "hardBreak", "heading") else ""
-    )
+def plain(item, node):
+    """Project Jira's document tree to text. Never render or follow embedded links."""
+    if isinstance(node, str):
+        return node
+    if not isinstance(node, dict):
+        item["incomplete"] = True
+        return ""
+    kind = node.get("type")
+    attrs = node.get("attrs", {})
+    if not isinstance(attrs, dict):
+        item["incomplete"] = True
+        attrs = {}
+
+    def value(text):
+        if isinstance(text, str) and text.strip():
+            return text
+        item["incomplete"] = True
+        return ""
+
+    if kind == "text":
+        text = node.get("text")
+        if not isinstance(text, str):
+            item["incomplete"] = True
+            return ""
+        marks = node.get("marks", [])
+        if not isinstance(marks, list):
+            item["incomplete"] = True
+            return text
+        for mark in marks:
+            if not isinstance(mark, dict) or not isinstance(mark.get("attrs", {}), dict):
+                item["incomplete"] = True
+                continue
+            if mark.get("type") == "link":
+                href = value(mark.get("attrs", {}).get("href"))
+                if href and href != text:
+                    text += f" ({href})"
+            elif mark.get("type") not in (
+                "strong",
+                "em",
+                "code",
+                "strike",
+                "underline",
+                "textColor",
+                "subsup",
+            ):
+                item["incomplete"] = True
+        return text
+    if kind == "hardBreak":
+        return "\n"
+    if kind in ("mention", "status"):
+        return value(attrs.get("text"))
+    if kind in ("inlineCard", "blockCard", "embedCard"):
+        return value(attrs.get("url")) + ("" if kind == "inlineCard" else "\n")
+    if kind == "emoji":
+        return value(attrs.get("text") or attrs.get("shortName"))
+    if kind == "date":
+        try:
+            return datetime.fromtimestamp(int(attrs.get("timestamp")) / 1000, timezone.utc).date().isoformat()
+        except (ValueError, TypeError, OSError, OverflowError):
+            item["incomplete"] = True
+            return ""
+    content = node.get("content", [])
+    if (kind == "doc" and "content" not in node) or not isinstance(content, list):
+        item["incomplete"] = True
+        return ""
+    text = "".join(plain(item, child) for child in content)
+    if kind == "codeBlock":
+        if not content:
+            item["incomplete"] = True
+        return f"~~~{attrs.get('language') or ''}\n{text}\n~~~\n"
+    if kind in ("paragraph", "heading", "listItem", "blockquote", "tableRow"):
+        return text + "\n"
+    if kind not in ("doc", "bulletList", "orderedList", "table", "tableCell", "tableHeader", "panel"):
+        item["incomplete"] = True
+    return text
 
 
 def jira(config, auth):
@@ -251,12 +377,15 @@ def jira(config, auth):
                 "fix_versions": [v["name"] for v in fields.get("fixVersions", [])],
                 "components": [v["name"] for v in fields.get("components", [])],
             }
-            item["body"] = excerpt(item, plain(fields.get("description")))
+            description = fields.get("description")
+            if "description" not in fields:
+                item["incomplete"] = True
+            item["body"] = excerpt(item, plain(item, description)) if description is not None else ""
             thread = fields.get("comment") or {}
             item["comments"] = [
                 {
                     "author": (c.get("author") or {}).get("displayName", ""),
-                    "body": excerpt(item, plain(c["body"]), 2048),
+                    "body": excerpt(item, plain(item, c.get("body")), 2048),
                     "created_at": c["created"],
                     "url": url + "?" + urlencode({"focusedCommentId": c["id"]}),
                 }
