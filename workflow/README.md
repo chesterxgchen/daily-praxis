@@ -36,6 +36,7 @@ This step has no schedule. Run it even after a failed fetch so the overview can 
 | `--queue issues` | Checks the expected identity and labels a missing first snapshot. Otherwise the snapshot supplies the queue. |
 | `--limit 8` | Allows eight model calls per local calendar day across this queue. Zero pauses model calls. |
 | `--max-items 2` | Processes at most two changes per check. Waiting items carry forward. |
+| `--max-attempts 2` | Allow one initial attempt and one retry per item revision. A two-pass review counts as one attempt and uses up to two calls. |
 | `--max-age 86400` | Rejects successful snapshots older than one day. Match the limit to the fetch cadence. |
 | `--timeout 155` | Sets the client timeout in seconds per call. Give Dagu more than the total of all possible calls and time for cleanup. |
 | `--two-pass` | For `github-prs` only. Ask the same agent for findings and then independently check those findings against the evidence. Only the final review becomes a draft. Allow two calls per item and increase the Dagu timeout accordingly. |
@@ -58,14 +59,18 @@ Publish an entire UTF-8 JSON snapshot with an atomic rename. This example shows 
 ```
 
 - Use `github-issues`, `github-prs`, `jira` or `fixture`. Supply a unique string ID, title and revision per item. Change the revision whenever relevant evidence changes. Removed items lose their current draft. A reappearing item qualifies again.
-- Keep the file within 32 MiB and 500 items, with IDs up to 128 characters and revisions up to 256. The overview preserves details such as comments and file changes. Set `incomplete: true` on an item if evidence is partial. The prompt flags gaps and limits evidence to 48,000 characters. Treat source text and model output as untrusted data.
+- Keep the file within 32 MiB and 500 items, with IDs up to 128 characters and revisions up to 256. The overview preserves details such as comments and file changes. Set `incomplete: true` on an item if evidence is partial. The prompt flags gaps and limits evidence to 48,000 characters. For large PRs, both passes prioritize files and checks ahead of the description, reviews and comments. The worker keeps complete list entries that fit. The snapshot still contains all the evidence the source supplied. Treat source text and model output as untrusted data.
 - On failure, replace `items` with e.g. `"error": {"reason": "Access denied.", "next": "Check the source account."}`. Use safe, actionable messages. Exclude secrets and raw API diagnostics.
 
 ## Check results and recover
 
 `/data/overview.json` is the atomic checkpoint. It records the last successful fetch, source items, processed revisions, current and recent drafts, up to 100 runs and 200 model sessions. A draft links its exact revision and session IDs. The worker rechecks the item after each call and discards superseded results. Private source evidence and drafts belong in this directory. The scheduler gets a short summary.
 
-A failed check exits nonzero, retains previous evidence on source failure and marks drafts unavailable until a successful check. An interrupted run is marked on the next check. The worker retries unfinished changes and skips concurrent polls for the same queue. Waiting for budget or the next check exits successfully.
+The worker skips concurrent polls for the same queue. A failed run exits nonzero. Review availability depends on what failed.
+
+- **One agent request fails.** The failed session identifies the item, revision and cause. The worker continues with other items within the check limit. Current drafts stay reviewable while the queue is waiting. The worker gives new changes priority and attempts each item at most once per check. After two failed attempts it pauses that revision. A new revision resets the count. To retry after fixing a provider problem, raise `--max-attempts` for one check. This applies to all pending items in the queue.
+- **The source or budget fails.** The workflow blocks all draft decisions. If the budget is unreadable at startup, the failed checkpoint preserves the previous evidence and reports the call count as unavailable. Restore the correct budget and run another check before reviewing drafts. Repairing the file alone does not unlock them.
+- **The worker is interrupted.** The next check marks the interrupted run and counts its unfinished session toward the retry limit. Waiting for the next check or for budget without a new failure exits successfully.
 
 `budget.py` reserves a call under a separate lock before each attempt. Interactive workers sharing this allowance must use the same `reserve(state_dir, limit)`, timezone and directory. Failed and interrupted calls count. An interrupted two-pass review restarts from the first pass. Keep `budget.json` and `overview.json` together when restoring state.
 
