@@ -10,17 +10,38 @@ import time
 client = Path(sys.argv[0]).name
 other = "claude" if client == "codex" else "codex"
 assert not Path("/usr/local/bin", other).exists()
-assert not Path("/run/secrets", other + ".key").exists()
+assert not Path("/run/secrets").exists()
+assert not Path("/run/credential").exists()
+assert "fixture-refresh" not in str(os.environ)
 assert "GH_TOKEN" not in os.environ
 assert Path.home() == Path.cwd()
-assert Path.home().parent == Path("/tmp")
+assert Path.home().parent.parent == Path("/tmp")
 assert os.getuid() != 0
 key = "fixture-" + client
 assert key not in str(sys.argv)
-assert os.environ["CODEX_API_KEY" if client == "codex" else "ANTHROPIC_API_KEY"] == key
 prompt = sys.stdin.read().strip()
 assert prompt not in sys.argv
 assert "--timeout" not in sys.argv
+
+auth = {"CODEX_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CODEX_HOME"}
+if prompt.startswith("login-"):
+    expected = "fixture-" + prompt
+    if client == "codex":
+        assert auth.intersection(os.environ) == {"CODEX_HOME"}
+        path = Path(os.environ["CODEX_HOME"]) / "auth.json"
+        assert path.parent == Path.home().parent / "config" and path.stat().st_mode & 0o777 == 0o600
+        login = json.loads(path.read_text())
+        assert login["tokens"]["account_id"] == "test-account"
+        assert login["tokens"]["access_token"].endswith("." + expected)
+        assert login["tokens"]["refresh_token"] == "" and "fixture-refresh" not in str(login)
+    else:
+        assert auth.intersection(os.environ) == {"CLAUDE_CODE_OAUTH_TOKEN"}
+        assert os.environ["CLAUDE_CODE_OAUTH_TOKEN"] == expected
+        assert Path(os.environ["CLAUDE_CONFIG_DIR"]) == Path.home().parent / "config"
+else:
+    variable = "CODEX_API_KEY" if client == "codex" else "ANTHROPIC_API_KEY"
+    assert auth.intersection(os.environ) == {variable}
+    assert os.environ[variable] == key + ("-new" if prompt == "rotated" else "")
 
 if prompt == "slow":
     time.sleep(3)

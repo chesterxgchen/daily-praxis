@@ -5,32 +5,15 @@ import argparse
 import json
 import os
 from pathlib import Path
-import stat
 import subprocess
 import sys
 import tempfile
 
+from praxis_credentials import CredentialError, environment
+
 
 class AgentError(Exception):
     """Safe to report to Dagu without logging prompts, credentials or CLI diagnostics."""
-
-
-def read_key(path):
-    # Reject symlinks, shared files and special files before reading anything.
-    try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(fd, "rb") as source:
-            info = os.fstat(source.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-                raise AgentError("Use an owner-only key file (mode 0600) owned by the deployment user.")
-            if info.st_size > 8192:
-                raise AgentError("API key file is too large.")
-            key = source.read(8193).decode("ascii").removesuffix("\n").removesuffix("\r")
-    except (OSError, UnicodeError):
-        raise AgentError("Cannot read the selected agent's API key.") from None
-    if not key or len(key) > 8192 or not key.isprintable() or " " in key:
-        raise AgentError("Expected one API key on a single line.")
-    return key
 
 
 def invoke(args, prompt, work, timeout, **auth):
@@ -55,7 +38,7 @@ def invoke(args, prompt, work, timeout, **auth):
     return result.stdout
 
 
-def codex(prompt, model, key, work, timeout):
+def codex(prompt, model, auth, work, timeout):
     answer = work / "answer.txt"
     args = [
         "codex",
@@ -81,14 +64,14 @@ def codex(prompt, model, key, work, timeout):
     ]
     if model:
         args.extend(["--model", model])
-    invoke([*args, "-"], prompt, work, timeout, CODEX_API_KEY=key)
+    invoke([*args, "-"], prompt, work, timeout, **auth)
     try:
         return answer.read_text(encoding="utf-8")
     except (OSError, UnicodeError):
         raise AgentError("Codex did not produce a final answer.") from None
 
 
-def claude(prompt, model, key, work, timeout):
+def claude(prompt, model, auth, work, timeout):
     args = [
         "claude",
         "--print",
@@ -105,7 +88,7 @@ def claude(prompt, model, key, work, timeout):
     ]
     if model:
         args.extend(["--model", model])
-    raw = invoke(args, prompt, work, timeout, ANTHROPIC_API_KEY=key, DISABLE_AUTOUPDATER="1")
+    raw = invoke(args, prompt, work, timeout, DISABLE_AUTOUPDATER="1", **auth)
     try:
         data = json.loads(raw)
     except ValueError:
@@ -123,7 +106,7 @@ def main():
         description="Read one prompt from stdin and print only the final answer."
     )
     parser.add_argument(
-        "--check", action="store_true", help="Check the local key file without contacting a provider."
+        "--check", action="store_true", help="Check the selected credential without contacting a provider."
     )
     parser.add_argument("--model", help="Use a model supported by the selected CLI.")
     parser.add_argument(
@@ -140,15 +123,20 @@ def main():
     if os.getuid() == 0:
         raise AgentError("Run as the deployment user.")
     os.umask(0o077)
-    key = read_key(Path("/run/secrets") / (client + ".key"))
-    if args.check:
-        print(f"{client} key file readable. Provider access unverified.")
-        return
-    prompt = sys.stdin.read()
-    if not prompt.strip():
+    prompt = "" if args.check else sys.stdin.read()
+    if not args.check and not prompt.strip():
         raise AgentError("Provide a prompt on stdin.")
-    with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
-        answer = PLUGINS[client](prompt, args.model, key, Path(tmp), args.timeout)
+    with tempfile.TemporaryDirectory(dir="/tmp", prefix="praxis-") as tmp:
+        # Keep the short-lived login outside the CLI's working directory.
+        work = Path(tmp) / "work"
+        home = Path(tmp) / "config"
+        work.mkdir()
+        home.mkdir()
+        auth = environment(client, home)
+        if args.check:
+            print(f"{client} credential readable. Provider access unverified.")
+            return
+        answer = PLUGINS[client](prompt, args.model, auth, work, args.timeout)
     if not isinstance(answer, str) or not answer.strip():
         raise AgentError("Empty agent response.")
     print(answer.strip())
@@ -157,5 +145,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except AgentError as exc:
+    except (AgentError, CredentialError) as exc:
         sys.exit(str(exc))

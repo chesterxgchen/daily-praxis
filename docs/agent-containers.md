@@ -8,7 +8,7 @@ daily-praxis:scheduler       Dagu, Python, GitHub CLI
 └── daily-praxis:claude      + Claude Code → writer container
 ```
 
-The [Dockerfile](../container/Dockerfile) builds both targets from the same base. Each container runs Dagu for its own workflows. A step calls [praxis-agent](../container/agent_plugins.py) only when it needs a model. The command reads one prompt from standard input, prints the final answer and exits. It fails if it finds zero or multiple supported CLIs.
+The [Dockerfile](../container/Dockerfile) builds both targets from the same base. Each worker runs Dagu for its own workflows. A step calls [praxis-agent](../container/agent_plugins.py) only when it needs a model. The command reads one prompt from standard input, prints the final answer and exits. It fails if it finds zero or multiple supported CLIs.
 
 ## Try it offline
 
@@ -47,17 +47,53 @@ The sample roles are placeholders. Edit the files in each private copy. Assign e
 | --- | --- |
 | `client` | One line containing `codex` or `claude` |
 | `dags/` and `roles/` | Trusted workflows and instructions, mounted read-only |
-| `secrets/codex.key` or `secrets/claude.key` | One OpenAI or Anthropic API key, mounted read-only for the selected client |
+| `secrets/codex.key` or `secrets/claude.key` | Default single-line OpenAI or Anthropic API key |
+| `secrets/credential` | Optional selection of a different source file, described below |
 | `state/` | Private Dagu history, logs and outputs, preserved on restart |
 | `.env` | Optional timezone setting such as `TZ=Europe/Berlin`. The default is Pacific time. |
 
-Use a secret manager to place a single-line API key in the selected file. Set its permissions to `0600` and run the launcher as the owner. Keep keys out of the shell command line, Git, images and `.env`. Treat every workflow in that container as trusted because it can read the key and the agent's state.
+## Choose a credential
 
-The [Compose override](../examples/local/compose.agent.yaml) enables outbound network access. The example uses direct provider APIs with a temporary CLI home per request. For managed accounts, use an approved private integration that preserves the required sign-in, routing, hooks and policies. Never mount your desktop home or the Docker socket.
+For an API key, have your secret manager write the default key file above. No further configuration is needed. Keep the file in a trusted directory, owned by the deployment user with mode `0600`. Use a regular file with no links. Keep secrets out of Git, images, command arguments and `.env`.
+
+To use an existing host file instead, write the credential type and absolute file path on separate lines in `secrets/credential`. For Codex sign-in, add the expected account ID on line three. The launcher reads literal lines. It never evaluates shell expressions in that file.
+
+| Type | Host file |
+| --- | --- |
+| `codex-key`, `claude-key` | One API key for the selected client |
+| `codex-login` | Codex `auth.json` with a ChatGPT sign-in. Use its `tokens.account_id` as the expected account ID. |
+| `claude-login` | Claude Code `.credentials.json` containing `claudeAiOauth.accessToken` and `expiresAt` in epoch milliseconds |
+| `claude-oauth` | One token for `CLAUDE_CODE_OAUTH_TOKEN` |
+| `claude-bearer` | One token for `ANTHROPIC_AUTH_TOKEN` |
+
+For example, if your shell already points to a private Claude token file, share that one file with the writer. The command records its path. The reader opens it again for every request.
+
+```bash
+(
+  umask 077
+  printf '%s\n' claude-oauth "${CLAUDE_CODE_OAUTH_TOKEN_FILE:?Set the token file path first}" >local/writer/secrets/credential
+)
+```
+
+For a Codex reviewer with a file-backed sign-in, confirm the intended account first. This example uses `jq` to record only its ID along with the type and path.
+
+```bash
+(
+  set -eu
+  umask 077
+  login="${CODEX_HOME:-$HOME/.codex}/auth.json"
+  account=$(jq -er '.tokens.account_id' "$login")
+  printf '%s\n' codex-login "$login" "$account" >local/reviewer/secrets/credential
+)
+```
+
+Each agent has a separate [credential reader](../container/praxis_credentials.py) running the scheduler image with networking disabled. It mounts just the selected host file read-only. The worker receives a key, token or temporary login over a private Unix socket. Codex gets an account ID, access token and ID token in a temporary `auth.json`. Claude gets one credential environment variable. Refresh tokens stay with the reader. The launcher removes the temporary CLI directories on return.
+
+Trust every workflow in a worker because it can request that worker’s access material. The [Compose override](../examples/local/compose.agent.yaml) enables outbound access for the worker. The example uses direct provider APIs. For managed accounts, use an approved private integration that preserves required sign-in, routing, hooks and policies. Never mount your desktop home or the Docker socket.
 
 ## Check, then run
 
-From the checkout, validate the key file and workflows. This makes no provider request.
+From the checkout, validate the credential and workflows without contacting a provider. Both `check` and `ask` use a temporary reader so they leave a running scheduler alone.
 
 ```bash
 ./local/reviewer/praxis check
@@ -92,4 +128,12 @@ The example has no schedule. Add one only when the role, data access and budget 
 ./local/reviewer/praxis stop
 ```
 
-Stop an agent before changing its client or rotating a key. Check the replacement and start the agent again. Its previous logs remain in its own `state/` folder.
+## Rotate or change a credential
+
+**The host owns renewal.** Have the host CLI or secret manager renew the credential at the same path. Replace the file atomically with a private file, keeping the same owner and permissions. Docker can keep the old file mounted after replacement. When the reader sees the old file disappear or lose its last link, it exits so Docker can remount the path. The worker retries briefly. The scheduler stays up.
+
+- The reader rejects a changed Codex account and file-backed logins expiring within 60 seconds. Only the provider can confirm whether an opaque key or token is still valid.
+- If the new file is missing, invalid or unreadable, the request fails. Restore the source, run `./praxis check` and restart the agent if its reader is unavailable.
+- Stop the agent before switching clients, changing the source path or type, or moving the old file aside as a backup. A bind mount can keep following a renamed file. Run `./praxis check` and `./praxis start` after the change.
+
+**Upgrading an existing copy** — Stop the agent, rebuild the images with `./install/install-dagu.sh`, and bring the new `examples/local/praxis` and `compose.agent.yaml` into your private copy together. Preserve customizations and `state/`. Check and start the agent. Older Compose files still support their original direct API key mount and require a restart on rotation.

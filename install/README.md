@@ -49,7 +49,7 @@ If Obsidian and Claude-Mem are already installed, run only the [Dagu installer](
 
 The [Dockerfile](../container/Dockerfile) builds a shared scheduler and two single-client images for Linux ARM64 or x86-64. With no target, the installer builds all three. To build a subset, append `scheduler`, `codex` or `claude` to both commands. Either client includes the scheduler base. The Codex image retains `daily-praxis:local` as an alias for existing deployments.
 
-The [build context](../container/Dockerfile.dockerignore) allows only the shared launcher alongside the Dockerfile. The build verifies the SHA-256 digests of all three downloads. The check runs offline as a non-root user and verifies the expected client is present and the other is absent. It starts no schedules. Older native Dagu installations are left alone.
+The [build context](../container/Dockerfile.dockerignore) allows only the shared launcher and credential reader alongside the Dockerfile. The build verifies the SHA-256 digests of all three downloads. The check runs offline as a non-root user and verifies the expected client is present and the other is absent. It starts no schedules. Older native Dagu installations are left alone.
 
 ### Test scheduling locally
 
@@ -72,7 +72,7 @@ The [public example](../examples/local/) runs offline with the scheduler image. 
 docker compose -f examples/local/compose.yaml run --rm -T --user "$(id -u):$(id -g)" scheduler
 ```
 
-Follow [Run an agent in Docker](../docs/agent-containers.md) to create a private copy, select one client and test the credential mount. Keep one scheduler per queue. Before moving a queue, stop its existing scheduler and transfer its checkpoints and drafts. Docker must be running and the host awake.
+Follow [Run an agent in Docker](../docs/agent-containers.md) to create a private copy, select one client and test its credential reader. If you already have a private deployment, follow the [upgrade steps](../docs/agent-containers.md#rotate-or-change-a-credential) to enable rotation. Keep one scheduler per queue. Before moving a queue, stop its existing scheduler and transfer its checkpoints and drafts. Docker must be running and the host awake.
 
 The repository ignores `/local/`. Protect private files separately and avoid `git clean -fdx`, which can delete ignored files. Preserve required workspace policies, hooks and provider routing in your private deployment. The public example assumes direct API access. Codex uses Bubblewrap for sandboxed shell execution. The launcher keeps shell tools disabled, including on engines that deny nested user namespaces.
 

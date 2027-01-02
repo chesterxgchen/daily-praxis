@@ -16,7 +16,7 @@ PRAXIS_GID=$(id -g)
 PRAXIS_AGENT=unused
 compose=(docker compose -p "daily-praxis-agent-$name" -f compose.yaml -f compose.agent.yaml)
 case "$1" in
-  stop) exec "${compose[@]}" stop scheduler ;;
+  stop) exec "${compose[@]}" stop scheduler credentials ;;
   status)
     "${compose[@]}" ps --all
     if [[ -n $("${compose[@]}" ps --status running --quiet scheduler) ]]; then
@@ -30,21 +30,54 @@ case "$PRAXIS_AGENT" in
   codex|claude) ;;
   *) echo "Write codex or claude to the client file." >&2; exit 1 ;;
 esac
-key="secrets/$PRAXIS_AGENT.key"
-if [[ $EUID == 0 || -L secrets || -L $key || ! -f $key || -L state ]]; then
-  echo "Run as a regular user with a private $key and no symlinks in secrets or state." >&2
+# Private, literal lines only. Never source shell code or inherit a login token.
+export PRAXIS_SOURCE PRAXIS_KIND PRAXIS_ACCOUNT
+PRAXIS_SOURCE="$PWD/secrets/$PRAXIS_AGENT.key"
+PRAXIS_KIND="$PRAXIS_AGENT-key"
+PRAXIS_ACCOUNT=
+invalid() {
+  echo "Check secrets/credential for a matching type, absolute path and (for codex-login) account ID." >&2
+  exit 1
+}
+if [[ $EUID == 0 || -L secrets || -L secrets/credential || -L state ]]; then
+  echo "Run as a regular user without symlinks in secrets or state." >&2
+  exit 1
+fi
+if [[ -e secrets/credential ]]; then
+  [[ -f secrets/credential ]] || invalid
+  settings=()
+  while IFS= read -r line || [[ -n $line ]]; do
+    settings+=("$line")
+  done <secrets/credential
+  case "$PRAXIS_AGENT:${settings[0]:-}:${#settings[@]}" in
+    codex:codex-login:3)
+      PRAXIS_ACCOUNT=${settings[2]}
+      [[ $PRAXIS_ACCOUNT =~ ^[a-zA-Z0-9_-]+$ ]] || invalid ;;
+    codex:codex-key:2|claude:claude-key:2|claude:claude-login:2|claude:claude-oauth:2|claude:claude-bearer:2) ;;
+    *) invalid ;;
+  esac
+  PRAXIS_KIND=${settings[0]}
+  PRAXIS_SOURCE=${settings[1]}
+fi
+if [[ $PRAXIS_SOURCE != /* || ! -f $PRAXIS_SOURCE || -L $PRAXIS_SOURCE ]]; then
+  echo "Select an existing private credential file without a symlink." >&2
   exit 1
 fi
 mkdir -p state
-run=("${compose[@]}" run --rm -T --no-deps scheduler)
+
+# A one-off check or prompt must not change the running agent's reader or schedules.
+probe=(docker compose -p "daily-praxis-probe-$name-$$" -f compose.yaml -f compose.agent.yaml)
+trap '"${probe[@]}" down -v --timeout 3 >&2' EXIT
+"${probe[@]}" up -d credentials >&2
+run=("${probe[@]}" run --rm -T --no-deps scheduler)
 case "$1" in
-  ask) shift; exec "${run[@]}" praxis-agent "$@" ;;
+  ask) shift; "${run[@]}" praxis-agent "$@" ;;
   check|start)
     "${run[@]}" bash -ec '
       praxis-agent --check
       dagu validate dags/
     '
     if [[ $1 == start ]]; then
-      exec "${compose[@]}" up -d --wait scheduler
+      "${compose[@]}" up -d --wait scheduler
     fi ;;
 esac

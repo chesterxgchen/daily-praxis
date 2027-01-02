@@ -12,7 +12,7 @@ compose() {
 cleanup() {
   for client in codex claude; do
     if [[ -f "$work/$client-$suffix/compose.agent.yaml" ]]; then
-      (cd "$work/$client-$suffix" && PRAXIS_AGENT=$client compose down --timeout 10) || true
+      (cd "$work/$client-$suffix" && PRAXIS_AGENT=$client compose down -v --timeout 10) || true
     fi
   done
   rm -rf -- "${work:?}"
@@ -42,9 +42,10 @@ for client in codex claude; do
   chmod +x fake
   # Never mount real credentials or send the test prompt to a provider.
   sed -e 's/network_mode: bridge/network_mode: none/' \
-      -e "/^    volumes:/a\\
+      -e "/channel:.*:ro$/a\\
       - ./fake:/usr/local/bin/$client:ro" "$example/compose.agent.yaml" >compose.agent.yaml
-  grep -q 'network_mode: none' compose.agent.yaml
+  [[ $(grep -c 'network_mode: none$' compose.agent.yaml) == 2 ]]
+  grep -qF "./fake:/usr/local/bin/$client:ro" compose.agent.yaml
   cat > dags/answer.yaml <<'YAML'
 working_dir: ..
 timeout_sec: 30
@@ -104,3 +105,76 @@ for client in codex claude; do
     grep -q 'succeeded'
   echo "PASS $client kept its history across a restart"
 done
+
+# Use the same running scheduler across updates, including atomic rename over the bind.
+run_agent() {
+  PRAXIS_AGENT=$client compose exec -T scheduler praxis-agent "$@"
+}
+write_login() {
+  local access="fixture-login-$1" account="${2:-test-account}"
+  # JWT payloads carry only an expiry in 2100 or 1970. Claude uses milliseconds.
+  local payload=eyJleHAiOjQxMDI0NDQ4MDB9 expiry=4102444800000
+  if [[ $1 == expired ]]; then payload=eyJleHAiOjF9; expiry=1000; fi
+  if [[ $client == codex ]]; then
+    cat >secrets/new <<JSON
+{"auth_mode":"chatgpt","tokens":{"account_id":"$account","access_token":"test.$payload.$access",
+"id_token":"fixture-id","refresh_token":"fixture-refresh"}}
+JSON
+  else
+    cat >secrets/new <<JSON
+{"claudeAiOauth":{"accessToken":"$access","expiresAt":$expiry,"refreshToken":"fixture-refresh"}}
+JSON
+  fi
+  mv secrets/new "secrets/login file"
+}
+for client in codex claude; do
+  cd "$work/$client-$suffix"
+  echo "fixture-$client-new" >secrets/new
+  mv secrets/new "secrets/$client.key"
+  [[ $(run_agent <<<rotated) == "$client reply" ]]
+  chmod 0644 "secrets/$client.key"
+  reject run_agent --check
+  grep -q 'mode 0600' "$work/err"
+  chmod 0600 "secrets/$client.key"
+  echo "PASS $client API key rotation and permissions recheck"
+  ./praxis stop
+  write_login one
+  printf '%s\n' "$client-login" "$PWD/secrets/login file" >secrets/credential
+  if [[ $client == codex ]]; then
+    reject ./praxis check
+    echo test-account >>secrets/credential
+  fi
+  ./praxis start
+  [[ $(run_agent <<<login-one) == "$client reply" ]]
+  write_login two
+  [[ $(run_agent <<<login-two) == "$client reply" ]]
+  write_login expired
+  reject run_agent --check
+  grep -q 'Login expired' "$work/err"
+  if [[ $client == codex ]]; then
+    write_login wrong other-account
+    reject run_agent --check
+    grep -q 'account changed' "$work/err"
+  fi
+  echo '{"fixture-invalid":true}' >"secrets/login file"
+  reject run_agent --check
+  grep -q 'Invalid credential' "$work/err"
+  write_login renewed
+  [[ $(run_agent <<<login-renewed) == "$client reply" ]]
+  PRAXIS_AGENT=$client compose exec -T scheduler bash -ec '! compgen -G "/tmp/praxis-*"'
+  echo "PASS $client login rotation, expiry, validation, renewal and cleanup"
+done
+
+client=claude
+cd "$work/$client-$suffix"
+./praxis stop
+echo fixture-login-opaque >secrets/shared
+printf '%s\n' claude-oauth "$PWD/secrets/shared" >secrets/credential
+./praxis start
+[[ $(run_agent <<<login-opaque) == "claude reply" ]]
+echo fixture-login-replaced >secrets/new
+mv secrets/new secrets/shared
+[[ $(run_agent <<<login-replaced) == "claude reply" ]]
+printf '%s\n' codex-key "$PWD/secrets/shared" >secrets/credential
+reject ./praxis check
+echo "PASS shared Claude OAuth file rotation and cross-client rejection"
