@@ -1,0 +1,11 @@
+# This file belongs at the root of the separate private checkout.
+# Ignore everything, then add one reviewed path at a time.
+*
+!/.gitignore
+!/AGENTS.md
+!/CLAUDE.md
+!/config/
+!/config/settings.example.json
+!/preview.py
+!/roles/
+!/roles/reviewer.md

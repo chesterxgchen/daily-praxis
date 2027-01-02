@@ -20,7 +20,7 @@ We chose the Chinese name **知行日新** by combining two ideas.
 | Location | Contents |
 | --- | --- |
 | Tracked files | Reusable setup scripts, documentation, a fictional [example board](examples/example-task.canvas) and [synthetic checks](tests/synthetic/README.md) |
-| `local/` | Private scripts, role instructions, schedules and settings. Git ignores this entire directory. See the [public example](examples/local/) for the layout. |
+| `local/` | Private scripts, role instructions, schedules and settings. This repository ignores the directory. See the [agent layout](examples/local/) and [private settings example](examples/private-settings/README.md). |
 | Knowledge Workspace at `~/Knowledge/Personal/` | Your private Obsidian vault with working boards, daily notes, decisions, evidence and lessons |
 | `~/.local/share/agent-workspace/` | The local Claude-Mem software bundle and its dependencies |
 | [Read-only connectors](connectors/README.md) | Collect GitHub issues, pull requests or Jira Cloud tickets into a private snapshot. Keep source credentials in the collector. |
@@ -29,6 +29,10 @@ We chose the Chinese name **知行日新** by combining two ideas.
 Keep the vault outside the checkout. The installer copies the example into the vault once if it’s missing. Edit that copy in Obsidian. The installer leaves your edits in place and never copies anything back into Git.
 
 **Sharing the code and sharing knowledge are separate decisions.** Keep real conversations, credentials, memory databases and personal notes out of Git. If a lesson could help the team, review what to share and approve it separately.
+
+You can version deployment code in an independent private repository under `local/`. The parent ignore rule stops at that boundary. Give the private repository its own file allowlist and secret scans. Try the [offline routing example](examples/private-settings/README.md) before adding any real rules.
+
+Coding agents should follow [AGENTS.md](AGENTS.md). [CLAUDE.md](CLAUDE.md) imports the same instructions for Claude Code. Scheduled workers use the role selected by their workflow.
 
 ## Six practices
 

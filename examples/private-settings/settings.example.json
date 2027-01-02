@@ -1,0 +1,8 @@
+{
+  "queue": "reports",
+  "reviewer_by_label": {
+    "documentation": "docs-reviewer",
+    "accessibility": "design-reviewer"
+  },
+  "fallback": "triage"
+}

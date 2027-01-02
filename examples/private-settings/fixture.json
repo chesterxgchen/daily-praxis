@@ -1,0 +1,30 @@
+{
+  "source": "fixture",
+  "queue": "reports",
+  "items": [
+    {
+      "id": "41",
+      "revision": "v1",
+      "title": "Add an import example to the guide",
+      "labels": ["documentation"]
+    },
+    {
+      "id": "42",
+      "revision": "v1",
+      "title": "Keyboard focus is hard to see",
+      "labels": ["accessibility"]
+    },
+    {
+      "id": "43",
+      "revision": "v1",
+      "title": "Explain keyboard shortcuts in the guide",
+      "labels": ["documentation", "accessibility"]
+    },
+    {
+      "id": "44",
+      "revision": "v1",
+      "title": "Export is slow",
+      "labels": []
+    }
+  ]
+}
