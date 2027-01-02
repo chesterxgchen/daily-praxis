@@ -1,6 +1,7 @@
 """One assignment's private review actions. Only this process needs access to its state."""
 
 import argparse
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import fcntl
 from hashlib import sha256
@@ -69,11 +70,14 @@ class Worker:
         self.journal = state / ("demo-reviews.sqlite" if demo else "reviews.sqlite")
         if self.journal.is_symlink():
             raise Refused("Use a private state directory.")
-        with self.connect() as db:
+        with self.transaction() as db:
             db.execute("CREATE TABLE IF NOT EXISTS events (ref TEXT, kind TEXT, text TEXT, at TEXT)")
 
-    def connect(self):
-        return sqlite3.connect(self.journal)
+    @contextmanager
+    def transaction(self):
+        # A SQLite transaction context commits or rolls back but leaves the connection open.
+        with closing(sqlite3.connect(self.journal)) as db, db:
+            yield db
 
     def summary(self):
         data = read_snapshot(self.state, self.queue)
@@ -110,7 +114,7 @@ class Worker:
             and data["status"] in ("ok", "waiting", "baseline")
             and not data.get("error")
         )
-        with self.connect() as db:
+        with self.transaction() as db:
             verified = {
                 row[0]
                 for row in db.execute("SELECT ref FROM events WHERE kind='decision' AND text='Verified'")
@@ -176,7 +180,7 @@ class Worker:
             ref = fingerprint(self.queue, data["agent"], group, key)
         if op != "detail" and msg.get("ref") != ref:
             raise Refused("This record changed. Refresh and review the latest version before sending.")
-        with self.connect() as db:
+        with self.transaction() as db:
             history = db.execute(
                 "SELECT kind, text, at FROM events WHERE ref=? ORDER BY rowid DESC LIMIT 50", (ref,)
             ).fetchall()[::-1]
@@ -196,7 +200,7 @@ class Worker:
         if not data["reviewable"] or not draft["current"]:
             raise Refused("Wait for a successful check and select a current draft.")
         ref = draft["version"]
-        with self.connect() as db:
+        with self.transaction() as db:
             db.execute("BEGIN IMMEDIATE")
             last = db.execute(
                 "SELECT text FROM events WHERE ref=? AND kind='decision' ORDER BY rowid DESC LIMIT 1", (ref,)
@@ -260,7 +264,7 @@ class Worker:
                     raise Refused(
                         "No answer received. Check the model login and timeout. This call used one allowance."
                     ) from None
-            with self.connect() as db:
+            with self.transaction() as db:
                 db.executemany(
                     "INSERT INTO events VALUES (?,?,?,?)",
                     [

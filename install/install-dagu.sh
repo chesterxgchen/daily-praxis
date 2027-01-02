@@ -28,6 +28,10 @@ for target in "${targets[@]}"; do
     --tmpfs /home/praxis:uid=1000,gid=1000,mode=0700 "$image" \
     bash -e -o pipefail -c '
       [[ $(id -u) != 0 && $(dagu version) == 2.32.2 ]]
+      [[ -r /usr/local/bin/praxis_credentials.py ]] || {
+        echo "Missing credential helper. Rebuild the images with ./install/install-dagu.sh." >&2
+        exit 1
+      }
       gh --version | head -1
       python3 --version
       case "$1" in

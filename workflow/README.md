@@ -77,6 +77,14 @@ A new queue starts with zero calls in `budget.json`. A missing file in an existi
 
 `budget.py` reserves a call under a separate lock before each attempt. Interactive workers sharing this allowance must use the same `reserve(state_dir, limit)`, timezone and directory. Failed and interrupted calls count. An interrupted two-pass review restarts from the first pass.
 
+## Finish a scheduled check
+
+Each workflow run records the scheduler's `DAG_RUN_ID` as `dagu_id` when available. The workflow's own run ID still links its sessions. Manual runs work without a scheduler ID.
+
+Python deployments with an additional verification step can call `Worker(args, final_check=verify).check()` under the same queue lock as the CLI. Supply a trusted, repeatable, zero-argument function. It runs after intake on normal and waiting polls, including polls with no new work. Initial baselines and failed source reads skip it. Keep the check within the scheduler deadline.
+
+The dashboard shows the run as **running** and blocks decisions until verification finishes. Return `True` to confirm success. Raise `Problem(reason, next_action)` with safe, actionable text to report a failure. Any other return value or unexpected exception produces a generic failure. The next successful check restores current drafts without repeating completed model calls.
+
 ## Test
 
 ```bash

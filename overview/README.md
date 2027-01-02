@@ -17,7 +17,7 @@ Open [the work overview](http://127.0.0.1:18766/). Set `OVERVIEW_PORT` before st
 2. Select **Change review**, then **119**. Expand **Reviews**, **Checks** and **Files**. Select a related session to trace the draft back to the review.
 3. Filter **Activity** by **Failures**. Open the workflow check labeled **Model request failed** and follow **Analysis · 42 · failed**. Return via **Workflow check · failed** to see the original run. The later successful attempt for the same issue has its own link. Links use the session’s `run_id` and only appear while both records are available.
 4. Open a draft and choose **Conversation**. Send a question, then return to **Details**. Mark the draft verified and record your decision. These actions only update the private journal.
-5. Use the refresh button to reread the workers. The page reports the source timestamp separately from the page update time. Refreshing never starts a source or model call.
+5. Use the refresh button to reread the workers. The page also refreshes once per minute while an assignment's **Details** tab is visible and idle. It leaves open records, conversations and unsent text alone. The page reports the source timestamp separately from the page update time. Refreshing never starts a source or model call.
 
 Stop the disposable demo and remove its socket volumes with
 
@@ -26,6 +26,14 @@ docker compose -f overview/compose.yaml down -v
 ```
 
 The [integrated example](../examples/step5/README.md) follows a source change through collection, analysis and review. It requires all three modules in one checkout, `connectors/`, `workflow/` and `overview/`.
+
+## Check connection now
+
+An assignment with a configured [connector check](../connectors/README.md#check-a-connection) has a **Check connection now** button. Use it after resolving a network or login problem. The result stays in this browser tab. A successful check leaves the last workflow status, draft decisions and model allowance unchanged. Run a successful workflow check to restore review access.
+
+To enable it, mount only that connector's dedicated socket volume read-only in the web service at `/probes/QUEUE`. For example, the issues queue uses `/probes/issues/probe.sock`. Use the same non-root UID on both ends. The web service sends one fixed request to the socket and never needs the connector configuration or credentials. Leave the volume unmounted to omit this feature.
+
+For checks started by Dagu, open a workflow check under **Activity** and use the **Dagu run** ID to locate the same attempt in scheduler history.
 
 ## Connect a private deployment
 

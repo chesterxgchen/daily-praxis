@@ -55,6 +55,20 @@ Run this command **inside the connector container** with outbound HTTPS to its s
 python3 /connectors/fetch.py --config /config/source.json --output /exchange/source.json
 ```
 
+## Check a connection
+
+Run this inside the connector container, using the queue name from the configuration.
+
+```bash
+python3 -B /connectors/probe.py --config /config/source.json --queue issues
+```
+
+The check rereads the configuration and credentials each time. GitHub receives a request for one entry from the configured listing. Jira checks the account and project, then requests one issue key. An empty listing is valid. A successful check establishes listing access only. A full scan can still fail on additional endpoints such as PR checks. Fixture mode validates local data with no external request.
+
+The command returns a short diagnostic and exits nonzero on failure. It never publishes a snapshot. Mount the trusted settings **directory** read-only at `/config` so the next check sees atomic replacements. A single-file bind can keep the old file after a rename. Keep the credential directory separate.
+
+For the optional [dashboard button](../overview/README.md#check-connection-now), add `--socket /var/lib/praxis/probe.sock` to the command. This keeps a connector process listening for explicit checks. Give that process a dedicated writable socket volume and only the read-only connector code, configuration and credentials it needs. The [offline Compose example](../examples/step5/compose.yaml) uses a fixture and disables networking. A live connector needs HTTPS access to its source.
+
 ## Snapshot and failures
 
 A successful scan atomically replaces `/exchange/source.json` with `schema: 1`, `queue`, `source`, UTC `fetched_at` and `items`. Live item revisions incorporate the selected evidence, including PR head, reviews, file excerpts and checks. Treat all source content as untrusted and keep snapshots private. A diff excerpt does not establish a complete review or whether every required check passed.
