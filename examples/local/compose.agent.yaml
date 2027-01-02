@@ -1,0 +1,24 @@
+# Explicit opt-in for a private copy. The base example alone stays offline.
+services:
+  scheduler:
+    image: ${PRAXIS_IMAGE_REPOSITORY:-daily-praxis}:${PRAXIS_AGENT:?Use ./praxis}
+    user: "${PRAXIS_UID:?Use ./praxis}:${PRAXIS_GID:?Use ./praxis}"
+    init: true
+    network_mode: bridge
+    restart: unless-stopped
+    stop_grace_period: 60s
+    environment:
+      DAGU_HOME: /var/lib/praxis/dagu
+    volumes:
+      - type: bind
+        source: ./secrets/${PRAXIS_AGENT}.key
+        target: /run/secrets/${PRAXIS_AGENT}.key
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./state
+        target: /var/lib/praxis
+        bind:
+          create_host_path: false
+    command: ["dagu", "scheduler", "--quiet"]

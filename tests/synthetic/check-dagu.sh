@@ -3,9 +3,11 @@
 set -euo pipefail
 [[ $# -eq 0 ]] || { echo "Usage: $0" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
-"$here/../../install/install-dagu.sh" --check
+"$here/../../install/install-dagu.sh" --check scheduler
 example=(docker compose -f "$here/../../examples/local/compose.yaml"
   run --rm -T --user "$(id -u):$(id -g)" scheduler)
+# Check the container timezone after Compose applies its default.
+# shellcheck disable=SC2016
 TZ="" "${example[@]}" bash -ec '[[ ${TZ:-} == America/Los_Angeles ]]'
 echo "PASS example defaults to Pacific time."
 

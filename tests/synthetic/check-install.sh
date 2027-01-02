@@ -29,6 +29,11 @@ PATH="$bin" ./install.sh --help > "$work/log"
 grep -q 'Usage:' "$work/log"
 expect_failure 'Usage:' --invalid
 expect_failure 'Usage:' --headless --desktop
+if ./install/install-dagu.sh --check unknown >"$work/log" 2>&1; then
+  echo "Accepted an unknown image target" >&2
+  exit 1
+fi
+grep -q 'Usage:' "$work/log"
 expect_failure 'Docker CLI' --headless
 
 # Simulate unavailable Compose, a stopped engine and a successful offline check.

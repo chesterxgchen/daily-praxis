@@ -1,7 +1,7 @@
 name: daily-praxis-example
 services:
   scheduler:
-    image: daily-praxis:local
+    image: ${PRAXIS_IMAGE_REPOSITORY:-daily-praxis}:scheduler
     pull_policy: never
     network_mode: none
     read_only: true
@@ -17,6 +17,6 @@ services:
       DAGU_AUTH_MODE: builtin
       DAGU_DAGS_DIR: /work/dags
     volumes:
-      - ./dags/example.yaml:/work/dags/example.yaml:ro
-      - ./roles/example.md:/work/roles/example.md:ro
+      - ./dags:/work/dags:ro
+      - ./roles:/work/roles:ro
     command: ["dagu", "start", "dags/example.yaml"]

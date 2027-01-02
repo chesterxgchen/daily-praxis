@@ -8,31 +8,64 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 ENV HOME=/home/praxis
 USER praxis
 
-FROM base AS tools
+FROM base AS dagu-download
 ARG TARGETARCH
 WORKDIR /home/praxis
 RUN set -eu; \
     case "$TARGETARCH" in \
-      arm64) cpu=aarch64; \
-        dagu_sha=16b9eaa00aff4c31d6e61552495bdbfdaf3145a558310fe5cc9f613a1bcc7c50; \
-        codex_sha=4ed8e88d543f90fb5d695303f739f3ec50a515cf1d8cf04f6c24e3d5c9b7409c ;; \
-      amd64) cpu=x86_64; \
-        dagu_sha=bff5455c52a6dec827ebc24b00ce748285efdcce88523d14b716650633fff50f; \
-        codex_sha=5e71d014a798f154f0bf569f7b3b580b6506ddc3981fadbe8c7947c9bb8ea008 ;; \
+      arm64) sha=16b9eaa00aff4c31d6e61552495bdbfdaf3145a558310fe5cc9f613a1bcc7c50 ;; \
+      amd64) sha=bff5455c52a6dec827ebc24b00ce748285efdcce88523d14b716650633fff50f ;; \
       *) exit 1 ;; \
     esac; \
-    fetch() { \
-        curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 300 \
-            "https://github.com/$1" -o package.tgz; \
-        echo "$2  package.tgz" | sha256sum -c -; \
-        tar -xzOf package.tgz "$3" > "$4"; \
-    }; \
-    name=codex-$cpu-unknown-linux-musl; \
-    fetch "dagucloud/dagu/releases/download/v2.32.2/dagu_2.32.2_linux_$TARGETARCH.tar.gz" "$dagu_sha" dagu dagu; \
-    fetch "openai/codex/releases/download/rust-v0.180.0/$name.tar.gz" "$codex_sha" "$name" codex
+    curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 300 \
+        "https://github.com/dagucloud/dagu/releases/download/v2.32.2/dagu_2.32.2_linux_$TARGETARCH.tar.gz" -o package.tgz; \
+    echo "$sha  package.tgz" | sha256sum -c -; \
+    tar -xzOf package.tgz dagu > dagu
 
-FROM base
-COPY --from=tools --chmod=0755 /home/praxis/dagu /home/praxis/codex /usr/local/bin/
+FROM base AS scheduler
+COPY --from=dagu-download --chmod=0755 /home/praxis/dagu /usr/local/bin/
 WORKDIR /work
-RUN dagu version && gh --version && codex --version
+RUN dagu version && gh --version
 CMD ["dagu", "version"]
+
+FROM base AS codex-download
+ARG TARGETARCH
+WORKDIR /home/praxis
+RUN set -eu; \
+    case "$TARGETARCH" in \
+      arm64) cpu=aarch64; sha=4ed8e88d543f90fb5d695303f739f3ec50a515cf1d8cf04f6c24e3d5c9b7409c ;; \
+      amd64) cpu=x86_64; sha=5e71d014a798f154f0bf569f7b3b580b6506ddc3981fadbe8c7947c9bb8ea008 ;; \
+      *) exit 1 ;; \
+    esac; \
+    name=codex-$cpu-unknown-linux-musl; \
+    curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 300 \
+        "https://github.com/openai/codex/releases/download/rust-v0.180.0/$name.tar.gz" -o package.tgz; \
+    echo "$sha  package.tgz" | sha256sum -c -; \
+    tar -xzOf package.tgz "$name" > codex
+
+# Use the standalone CLI so the final image needs neither Node.js nor npm.
+# Digests from https://downloads.claude.ai/claude-code-releases/2.1.358/manifest.json
+FROM base AS claude-download
+ARG TARGETARCH
+WORKDIR /home/praxis
+RUN set -eu; \
+    case "$TARGETARCH" in \
+      arm64) cpu=arm64; sha=8e28298e689f84b8fbe66f09ecf9acade601a50383a2bf4631bb33dd1c21c401 ;; \
+      amd64) cpu=x64; sha=b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5 ;; \
+      *) exit 1 ;; \
+    esac; \
+    curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 300 \
+        "https://downloads.claude.ai/claude-code-releases/2.1.358/linux-$cpu/claude" -o claude; \
+    echo "$sha  claude" | sha256sum -c -
+
+FROM scheduler AS agent
+COPY --chmod=0755 agent_plugins.py /usr/local/bin/praxis-agent
+
+FROM agent AS claude
+COPY --from=claude-download --chmod=0755 /home/praxis/claude /usr/local/bin/
+RUN claude --version
+
+# Keep the default build compatible with the original Codex scheduler.
+FROM agent AS codex
+COPY --from=codex-download --chmod=0755 /home/praxis/codex /usr/local/bin/
+RUN codex --version

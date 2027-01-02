@@ -1,0 +1,3 @@
+# Protect accidental setup in the example. Use the ignored local/ copy for real work.
+/secrets/
+/state/
