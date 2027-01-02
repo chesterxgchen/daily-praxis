@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 
 client = Path(sys.argv[0]).name
 other = "claude" if client == "codex" else "codex"
@@ -19,6 +20,10 @@ assert key not in str(sys.argv)
 assert os.environ["CODEX_API_KEY" if client == "codex" else "ANTHROPIC_API_KEY"] == key
 prompt = sys.stdin.read().strip()
 assert prompt not in sys.argv
+assert "--timeout" not in sys.argv
+
+if prompt == "slow":
+    time.sleep(3)
 
 if prompt == "fail":
     print("private diagnostic " + key, file=sys.stderr)

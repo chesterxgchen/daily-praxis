@@ -67,17 +67,21 @@ From the checkout, validate the key file and workflows. This makes no provider r
 The next command sends a synthetic prompt to the reviewer’s provider. It can incur charges.
 
 ```bash
-printf '%s\n' 'Reply with the word ready.' | ./local/reviewer/praxis ask
+printf '%s\n' 'Reply with the word ready.' | ./local/reviewer/praxis ask --timeout 60
 ```
 
 To call the same client from Dagu, add a step to a private workflow with `working_dir: ..`. This example reads a role file and sends its contents to the provider. Dagu can retain the answer in its logs.
 
+`praxis ask` and `praxis-agent` accept `--timeout` in positive whole seconds. The default is **155 seconds** per client invocation. A timeout stops the local client. The provider may still charge for work already done.
+
+Set Dagu’s `timeout_sec` longer than the client limit so the workflow has time for startup, other steps and cleanup. Raising `timeout_sec` alone leaves the client limit unchanged. Here the client has five minutes and the workflow has six.
+
 ```yaml
 working_dir: ..
-timeout_sec: 180
+timeout_sec: 360
 steps:
   - id: draft
-    run: praxis-agent < roles/example.md
+    run: praxis-agent --timeout 300 < roles/example.md
 ```
 
 The example has no schedule. Add one only when the role, data access and budget are ready. Use the [scheduler guide](../install/README.md#test-scheduling-locally) to decide whether missed runs should be replayed. Start, inspect and stop each agent independently.

@@ -33,7 +33,7 @@ def read_key(path):
     return key
 
 
-def invoke(args, prompt, work, **auth):
+def invoke(args, prompt, work, timeout, **auth):
     # No host environment, source-reader tokens, project configuration or saved sessions.
     env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(work), "LANG": "C.UTF-8", **auth}
     try:
@@ -45,17 +45,17 @@ def invoke(args, prompt, work, **auth):
             encoding="utf-8",
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            timeout=155,
+            timeout=timeout,
             check=True,
         )
     except subprocess.TimeoutExpired:
-        raise AgentError("Agent timed out.") from None
+        raise AgentError(f"Agent timed out after {timeout}s.") from None
     except (OSError, subprocess.CalledProcessError, UnicodeError):
         raise AgentError("Agent failed. Check the selected CLI, model and credentials.") from None
     return result.stdout
 
 
-def codex(prompt, model, key, work):
+def codex(prompt, model, key, work, timeout):
     answer = work / "answer.txt"
     args = [
         "codex",
@@ -81,14 +81,14 @@ def codex(prompt, model, key, work):
     ]
     if model:
         args.extend(["--model", model])
-    invoke([*args, "-"], prompt, work, CODEX_API_KEY=key)
+    invoke([*args, "-"], prompt, work, timeout, CODEX_API_KEY=key)
     try:
         return answer.read_text(encoding="utf-8")
     except (OSError, UnicodeError):
         raise AgentError("Codex did not produce a final answer.") from None
 
 
-def claude(prompt, model, key, work):
+def claude(prompt, model, key, work, timeout):
     args = [
         "claude",
         "--print",
@@ -105,7 +105,7 @@ def claude(prompt, model, key, work):
     ]
     if model:
         args.extend(["--model", model])
-    raw = invoke(args, prompt, work, ANTHROPIC_API_KEY=key, DISABLE_AUTOUPDATER="1")
+    raw = invoke(args, prompt, work, timeout, ANTHROPIC_API_KEY=key, DISABLE_AUTOUPDATER="1")
     try:
         data = json.loads(raw)
     except ValueError:
@@ -126,7 +126,12 @@ def main():
         "--check", action="store_true", help="Check the local key file without contacting a provider."
     )
     parser.add_argument("--model", help="Use a model supported by the selected CLI.")
+    parser.add_argument(
+        "--timeout", type=int, default=155, metavar="SECONDS", help="Client time limit (default %(default)s)."
+    )
     args = parser.parse_args()
+    if args.timeout <= 0:
+        parser.error("--timeout must be a positive number of seconds")
     # Dagu can filter environment variables. The image itself selects the client.
     installed = [name for name in PLUGINS if os.access("/usr/local/bin/" + name, os.X_OK)]
     if len(installed) != 1:
@@ -143,7 +148,7 @@ def main():
     if not prompt.strip():
         raise AgentError("Provide a prompt on stdin.")
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
-        answer = PLUGINS[client](prompt, args.model, key, Path(tmp))
+        answer = PLUGINS[client](prompt, args.model, key, Path(tmp), args.timeout)
     if not isinstance(answer, str) or not answer.strip():
         raise AgentError("Empty agent response.")
     print(answer.strip())

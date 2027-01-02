@@ -4,8 +4,8 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
 case "$#:${1:-}" in
-  1:status|1:stop|1:check|1:ask|1:start) ;;
-  *) echo "Usage: ./praxis check|ask|start|status|stop" >&2; exit 2 ;;
+  1:status|1:stop|1:check|*:ask|1:start) ;;
+  *) echo "Usage: ./praxis check|ask [--timeout SECONDS]|start|status|stop" >&2; exit 2 ;;
 esac
 name=${PWD##*/}
 [[ $name =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "Use a lowercase agent folder name." >&2; exit 1; }
@@ -38,7 +38,7 @@ fi
 mkdir -p state
 run=("${compose[@]}" run --rm -T --no-deps scheduler)
 case "$1" in
-  ask) exec "${run[@]}" praxis-agent ;;
+  ask) shift; exec "${run[@]}" praxis-agent "$@" ;;
   check|start)
     "${run[@]}" bash -ec '
       praxis-agent --check

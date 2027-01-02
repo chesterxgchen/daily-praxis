@@ -16,7 +16,7 @@ Run `./tests/synthetic/check-install.sh` to check Docker prerequisites, headless
 
 ## Test agent isolation
 
-After building both agent images, run [check-agents.sh](check-agents.sh). It starts two temporary Compose projects with networking disabled and [fake CLIs](fake-agent.py) mounted over the binaries. It tests prompt delivery, key selection and permissions, error handling, Dagu invocation and history after restart. No real account or model is involved. The installer separately checks the actual CLI versions in each image.
+After building both agent images, run [check-agents.sh](check-agents.sh). It starts two temporary Compose projects with networking disabled and [fake CLIs](fake-agent.py) mounted over the binaries. It tests workflow discovery, prompt delivery, key selection and permissions, client timeouts, error handling, Dagu invocation and history after restart. No real account or model is involved. The installer separately checks the actual CLI versions in each image.
 
 ## Reproduce the checks
 

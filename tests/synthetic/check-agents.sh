@@ -50,7 +50,7 @@ working_dir: ..
 timeout_sec: 30
 steps:
   - id: reply
-    run: praxis-agent < roles/example.md
+    run: praxis-agent --timeout 15 < roles/example.md
 YAML
   printf 'unknown\n' >client
   reject ./praxis check
@@ -79,6 +79,11 @@ YAML
   echo "PASS $client workflow discovery and invalid workflow rejection"
 
   [[ $(echo 'input with $ and *' | ./praxis ask) == "$client reply" ]]
+  reject ./praxis ask --timeout 0 <<<test
+  grep -qF -- '--timeout must be a positive' "$work/err"
+  reject ./praxis ask --timeout 1 <<<slow
+  grep -qF 'Agent timed out after 1s.' "$work/err"
+  echo "PASS $client rejects an invalid timeout and stops a slow request"
   reject ./praxis ask </dev/null
   reject ./praxis ask <<<fail
   reject ./praxis ask <<<missing
