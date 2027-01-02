@@ -23,6 +23,7 @@ We chose the Chinese name **知行日新** by combining two ideas.
 | `local/` | Private scripts, role instructions, schedules and settings. Git ignores this entire directory. See the [public example](examples/local/) for the layout. |
 | Knowledge Workspace at `~/Knowledge/Personal/` | Your private Obsidian vault with working boards, daily notes, decisions, evidence and lessons |
 | `~/.local/share/agent-workspace/` | The local Claude-Mem software bundle and its dependencies |
+| [Read-only connectors](connectors/README.md) | Collect GitHub issues, pull requests or Jira Cloud tickets into a private snapshot. Keep source credentials in the collector. |
 | Docker images | A common Dagu scheduler and separate [Codex and Claude Code images](docs/agent-containers.md) |
 
 Keep the vault outside the checkout. The installer copies the example into the vault once if it’s missing. Edit that copy in Obsidian. The installer leaves your edits in place and never copies anything back into Git.
