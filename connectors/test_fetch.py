@@ -142,11 +142,67 @@ class FetchTests(unittest.TestCase):
             self.snapshot(ISSUES, [two, [], two, [dict(ISSUE, number=3)]], error="changed during")
             self.snapshot(ISSUES, [two, [], two[::-1], []], error="changed during")
 
-    def test_pr_changes_after_check_run_lookup_invalidate_snapshot(self):
+    def test_single_changed_pr_rebuilds_all_evidence_without_rescanning_others(self):
+        stable = dict(PR, number=2)
+        new_sha = "c" * 40
+        revised = dict(
+            PR,
+            updated_at="2026-01-02T00:00:00Z",
+            title="Updated",
+            head={"sha": new_sha},
+            draft=True,
+            assignee={"login": "owner"},
+            labels=[],
+            changed_files=1,
+        )
+        change = dict(filename="new.py", status="added", additions=1, deletions=0, patch="+new")
+        checks = {"check_runs": [], "total_count": 0}
+        review = dict(COMMENT, state="APPROVED", commit_id=new_sha)
+        pages = [
+            [stable, PR],
+            [],
+            [],
+            [],
+            [],
+            checks,
+            stable,
+            [dict(COMMENT, body="Old")],
+            [],
+            [],
+            [],
+            checks,
+            revised,
+            [dict(COMMENT, body="New")],
+            [],
+            [review],
+            [change],
+            checks,
+            revised,
+        ]
+        rows = self.snapshot(PULLS, pages)
+        self.assertEqual([r["id"] for r in rows], ["2", "1"])
+        item = rows[1]
+        self.assertEqual(item["title"], "Updated")
+        self.assertEqual(item["owner"], "owner")
+        self.assertTrue(item["draft"])
+        self.assertEqual(item["head"], new_sha)
+        self.assertEqual([c["body"] for c in item["comments"]], ["New"])
+        self.assertEqual(item["reviews"][0]["head_status"], "current")
+        self.assertEqual(item["files"][0]["filename"], "new.py")
+        self.assertNotIn("incomplete", item)
+        self.assertEqual(self.api.call_count, len(pages))
+        self.assertTrue(self.api.call_args_list[-2].args[1].endswith(f"commits/{new_sha}/check-runs"))
+
+    def test_closed_or_merged_pr_confirmed_and_omitted(self):
+        for change in ({"state": "closed"}, {"merged": True}, {"merged_at": ISSUE["updated_at"]}):
+            with self.subTest(change=change):
+                closed = dict(PR, **change)
+                pages = [[PR], [], [], [], [], {"check_runs": [], "total_count": 0}, closed]
+                self.assertEqual(self.snapshot(PULLS, [*pages, closed]), [])
+                self.snapshot(PULLS, [*pages, PR], error="changed during")
+
+    def test_second_change_aborts_the_scan(self):
         for change in (
-            {"state": "closed"},
-            {"merged": True},
-            {"merged_at": ISSUE["updated_at"]},
             {"draft": True},
             {"title": "Edited"},
             {"body": "New content"},
@@ -157,19 +213,11 @@ class FetchTests(unittest.TestCase):
             {"base": {"sha": "d" * 40}},
         ):
             with self.subTest(change=change):
-                latest = PR.copy()
-
-                def api(host, path, auth, **params):
-                    if path.endswith("/pulls"):
-                        return [PR]
-                    if path.endswith("check-runs"):
-                        latest.update(change)
-                        return {"check_runs": [], "total_count": 0}
-                    if path.endswith("/pulls/1"):
-                        return latest.copy()
-                    return []
-
-                self.snapshot(PULLS, api, error="changed during")
+                latest = dict(PR, **change)
+                evidence = [[], [], [], [], {"check_runs": [], "total_count": 0}]
+                pages = [[PR], *evidence, latest, *evidence, PR]
+                self.snapshot(PULLS, pages, error="changed during")
+                self.assertEqual(self.api.call_count, len(pages))
 
     def test_review_commit_changes_revision_and_identifies_stale_approval(self):
         review = dict(COMMENT, state="APPROVED")
@@ -229,6 +277,7 @@ class FetchTests(unittest.TestCase):
         check["conclusion"] = "failure"
         self.assertNotEqual(self.snapshot(PULLS, pages)[0]["revision"], item["revision"])
         pages[6] = dict(pr, head={"sha": "c" * 40})
+        pages.extend([*pages[1:6], pr])
         self.snapshot(PULLS, pages, error="changed during")
 
     def test_jira_permission_preflight_and_cursor(self):

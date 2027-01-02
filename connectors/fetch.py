@@ -5,6 +5,7 @@ import base64
 from datetime import datetime, timezone
 import hashlib
 from http.client import HTTPSConnection, HTTPException
+from itertools import chain
 import json
 import os
 from pathlib import Path
@@ -136,6 +137,10 @@ def pr_metadata(row):
     )
 
 
+def closed_pr(row):
+    return row["state"] == "closed" or bool(row.get("merged") or row.get("merged_at"))
+
+
 def github(config, auth):
     repo = config["repository"]
     require(re.fullmatch(r"[A-Za-z0-9-]+/(?!\.{1,2}$)[A-Za-z0-9_.-]+", repo))
@@ -164,12 +169,13 @@ def github(config, auth):
     numbers = [row["number"] for rows in pages for row in rows]
     if len(numbers) != len(set(numbers)):
         raise changed("GitHub listing")
-    for rows in pages:
-        for row in rows:
-            if not pulls and "pull_request" in row:
-                continue
-            number = row["number"]
-            require(type(number) is int and number > 0)
+    for row in chain.from_iterable(pages):
+        if not pulls and "pull_request" in row:
+            continue
+        number = row["number"]
+        require(type(number) is int and number > 0)
+        # Rebuild only the affected PR once, discarding all first-pass evidence.
+        for attempt in range(2):
             url = f"https://github.com/{repo}/{'pull' if pulls else 'issues'}/{number}"
             item = {
                 "id": str(number),
@@ -238,16 +244,25 @@ def github(config, auth):
                 ]
                 # The PR can close, merge or change without moving the head.
                 current = api(f"pulls/{number}")
-                if (
-                    current["state"] != "open"
-                    or current.get("merged")
-                    or current.get("merged_at")
-                    or pr_metadata(row) != pr_metadata(current)
-                ):
+                require(current["number"] == number)
+                if closed_pr(current):
+                    if attempt:
+                        raise changed("PR")
+                    confirmed = api(f"pulls/{number}")
+                    if confirmed["number"] != number or not closed_pr(confirmed):
+                        raise changed("PR")
+                    break
+                if current["state"] != "open":
                     raise changed("PR")
+                if pr_metadata(row) != pr_metadata(current):
+                    if attempt:
+                        raise changed("PR")
+                    row = current
+                    continue
                 if current["changed_files"] != len(item["files"]):
                     item["incomplete"] = True
             yield version(item)
+            break
     # One bounded cross-check. The caller publishes only after this generator
     # completes, so a changed page boundary invalidates the entire scan.
     if len(pages) > 1 and numbers != [row["number"] for rows in listing() for row in rows]:
