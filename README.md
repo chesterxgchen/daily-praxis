@@ -23,7 +23,7 @@ We chose the Chinese name **知行日新** by combining two ideas.
 | `local/` | Private scripts, role instructions, schedules and settings. Git ignores this entire directory. See the [public example](examples/local/) for the layout. |
 | Knowledge Workspace at `~/Knowledge/Personal/` | Your private Obsidian vault with working boards, daily notes, decisions, evidence and lessons |
 | `~/.local/share/agent-workspace/` | The local Claude-Mem software bundle and its dependencies |
-| `daily-praxis:local` | The local Docker image with Dagu, Python, GitHub CLI and Codex |
+| Docker images | A common Dagu scheduler and separate [Codex and Claude Code images](docs/agent-containers.md) |
 
 Keep the vault outside the checkout. The installer copies the example into the vault once if it’s missing. Edit that copy in Obsidian. The installer leaves your edits in place and never copies anything back into Git.
 
@@ -46,7 +46,7 @@ These practices draw on [Dewei Zhai’s account of working with agents](https://
 
 ## Install
 
-Run the same commands on macOS and Linux. The [installer](install.sh) detects the operating system and CPU. It checks Docker, builds the scheduler image and sets up a local vault and Claude-Mem. Install Docker with Compose v2 first. On a Linux server without a display, it skips Obsidian Desktop.
+Run the same commands on macOS and Linux. The [installer](install.sh) detects the operating system and CPU. It checks Docker, builds the scheduler and agent images and sets up a local vault and Claude-Mem. Install Docker with Compose v2 first. On a Linux server without a display, it skips Obsidian Desktop.
 
 ```bash
 ./install.sh
@@ -80,14 +80,14 @@ This installs both skills for Codex and Claude Code. See the [skills guide](docs
 
 ## Prepare the local scheduler
 
-The [scheduler guide](install/README.md#set-up-the-local-scheduler) explains how the same Linux container runs on both hosts. To build just the image and exercise a disposable workflow, run these commands.
+To try Dagu without installing either agent, build the shared scheduler image and run the offline test.
 
 ```bash
-./install/install-dagu.sh
+./install/install-dagu.sh scheduler
 ./tests/synthetic/check-dagu.sh
 ```
 
-For your own deployment, put the private files in `local/` at the root of this checkout. The [setup guide](install/README.md#connect-a-private-deployment) shows how to try the example and create the folder safely.
+**One client per agent.** The [Dockerfile](container/Dockerfile) adds Codex or Claude Code to the same scheduler base. Each agent runs in its own container, with its own workflows, key and history under `local/`. Several agents can use the same image. See the [agent setup guide](docs/agent-containers.md) for a two-agent example.
 
 **Current scope** — You can maintain boards manually or with an agent you invoke. The installers start no services or agents and create no schedules. Live capture, automatic notes and team sharing remain off.
 

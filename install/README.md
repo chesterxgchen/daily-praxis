@@ -9,7 +9,7 @@ Run these commands from the [Daily Praxis](../README.md) checkout as a regular u
 
 ## Prerequisites
 
-- Use Bash, curl, tar, gzip and either `sha256sum` or `shasum`. For scheduling, install Docker with Compose v2 and start the Docker engine. Docker Desktop on macOS and Docker Engine on Linux run the same image.
+- Use Bash, curl, tar, gzip and either `sha256sum` or `shasum`. For scheduling, install Docker with Compose v2 and start the Docker engine. Docker Desktop on macOS and Docker Engine on Linux run the same images.
 - On macOS, install [Homebrew](https://brew.sh) if Obsidian or Node.js is missing.
 - On Linux, use a recent glibc distribution with libstdc++ and libatomic. On Debian and Ubuntu the latter package is `libatomic1`. A working Node.js with built-in SQLite and TypeScript support is reused. Otherwise the installer puts a verified Node.js binary inside the private Claude-Mem bundle.
 - On a Linux desktop, launching the Obsidian AppImage requires a graphical session and AppImage support, including FUSE. The installer reuses an executable `obsidian` on PATH or at `~/.local/bin/obsidian`, including symlinks. The pinned digest applies only to a new AppImage download.
@@ -47,7 +47,9 @@ If Obsidian and Claude-Mem are already installed, run only the [Dagu installer](
 ./install/install-dagu.sh --check
 ```
 
-This builds the [scheduler image](../container/Dockerfile) locally for ARM64 or x86-64. The build uses a [restricted context](../container/Dockerfile.dockerignore). It verifies the SHA-256 digests of the Dagu and Codex archives. The check runs a disposable container offline as a non-root user. It starts no schedules. Older native Dagu installations are left alone.
+The [Dockerfile](../container/Dockerfile) builds a shared scheduler and two single-client images for Linux ARM64 or x86-64. With no target, the installer builds all three. To build a subset, append `scheduler`, `codex` or `claude` to both commands. Either client includes the scheduler base. The Codex image retains `daily-praxis:local` as an alias for existing deployments.
+
+The [build context](../container/Dockerfile.dockerignore) allows only the shared launcher alongside the Dockerfile. The build verifies the SHA-256 digests of all three downloads. The check runs offline as a non-root user and verifies the expected client is present and the other is absent. It starts no schedules. Older native Dagu installations are left alone.
 
 ### Test scheduling locally
 
@@ -55,40 +57,26 @@ This builds the [scheduler image](../container/Dockerfile) locally for ARM64 or 
 ./tests/synthetic/check-dagu.sh
 ```
 
-The [test](../tests/synthetic/check-dagu.sh) runs in the offline example container with only the sample workflow and role mounted read-only. It checks that the scheduler honors a timezone override. A temporary Dagu home contains one missed slot with a 12-hour catch-up window. The check requires both a marker and a successful run in history. Then it runs a failing job and checks the exit code and history. The container is removed on exit.
+The [test](../tests/synthetic/check-dagu.sh) runs in the offline example container with the sample workflow and role directories mounted read-only. It checks that the scheduler honors a timezone override. A temporary Dagu home contains one missed slot with a 12-hour catch-up window. The check requires both a marker and a successful run in history. Then it runs a failing job and checks the exit code and history. The container is removed on exit.
 
-**Before scheduling real work**, choose the timezone for the schedule. Containers do not automatically inherit the host timezone. The example defaults to `America/Los_Angeles`, so an 08:00 job follows Pacific time across daylight saving changes. Set `TZ` to an IANA name such as `Europe/Berlin` in the shell or in `local/.env` before starting Compose from `local/`. Keep any explicit Dagu `tz` setting consistent and recreate existing containers after a change.
+**Before scheduling real work**, choose the timezone for the schedule. Containers do not automatically inherit the host timezone. The example defaults to `America/Los_Angeles`, so an 08:00 job follows Pacific time across daylight saving changes. Set `TZ` to an IANA name such as `Europe/Berlin` in the shell or in the agent folder’s `.env` before starting Compose. Keep any explicit Dagu `tz` setting consistent and recreate existing containers after a change.
 
 Set a catch-up policy for each workflow. Dagu 2.32.2 generates a base configuration with six hours of catch-up. Set `catchup_window: ""` to disable inherited replay.
 
 ### Connect a private deployment
 
-Use `local/` at the root of the checkout for your private deployment. The [public example](../examples/local/) mirrors its layout with a Compose file, a preparation script, a workflow in `dags/` and a role in `roles/`. It uses no credentials, network access or model calls.
-
-From the repository root, validate the example and run it once to print the sample role.
+The [public example](../examples/local/) runs offline with the scheduler image. Validate the workflow and print its sample role once.
 
 ```bash
 ./examples/local/prepare.sh
 docker compose -f examples/local/compose.yaml run --rm -T --user "$(id -u):$(id -g)" scheduler
 ```
 
-To start a new private deployment, copy the example once. The following command stops if `local/` already exists. Keep existing private files in place.
+Follow [Run an agent in Docker](../docs/agent-containers.md) to create a private copy, select one client and test the credential mount. Keep one scheduler per queue. Before moving a queue, stop its existing scheduler and transfer its checkpoints and drafts. Docker must be running and the host awake.
 
-```bash
-(umask 077 && mkdir local && cp -R examples/local/. local/)
-```
+The repository ignores `/local/`. Protect private files separately and avoid `git clean -fdx`, which can delete ignored files. Preserve required workspace policies, hooks and provider routing in your private deployment. The public example assumes direct API access. Codex uses Bubblewrap for sandboxed shell execution. The launcher keeps shell tools disabled, including on engines that deny nested user namespaces.
 
-Replace the sample files in `local/` with your own. Keep credentials out of `examples/`. The repository ignores all of `/local/`, and the image build uses only `container/`. Git ignore rules prevent accidental staging. They provide no encryption or backup. Protect private files separately and avoid `git clean -fdx`, which can delete ignored files.
-
-Use one scheduler for the same queues on macOS and Linux. Docker must be running and the machine awake. Before switching hosts, verify access from the container, stop the old scheduler, then transfer the checkpoints and corresponding drafts.
-
-- Run as the owner of the mounted files with an explicit home. Mount trusted workflow definitions read-only. Give the scheduler its own writable directory for history and checkpoints. Expose only the intended output folder.
-- Provide only the selected client’s credentials at runtime. Use a dedicated private CLI home for logins that rotate tokens. Mount reader credentials as individual files or in a dedicated read-only directory. Keep secrets out of build arguments, images, prompts and logs. Never mount a whole personal home or the Docker socket.
-- Preserve required workspace policies, hooks and provider routing. A desktop keychain or a gateway at host localhost is unavailable inside a normal Linux container. Use your organization’s supported Linux configuration. Verify authentication and a read-only request before enabling schedules.
-
-Codex uses Bubblewrap for sandboxed shell execution. A restricted Docker engine may deny nested user namespaces even when the app-server starts. Check the exact operations your deployment needs before enabling them. Keep shell execution off if the sandbox is unavailable.
-
-The image includes the Codex CLI. Claude-Mem is a separate workstation component. Adding another CLI requires its own login, policy and invocation checks. Dagu has its [own license](https://github.com/dagucloud/dagu/blob/v2.32.2/LICENSING.md). Check third-party licenses before distributing an image.
+Claude-Mem remains a separate workstation component. Review [Dagu’s license](https://github.com/dagucloud/dagu/blob/v2.32.2/LICENSING.md) and the client licenses before distributing an image.
 
 ## Versions and checks
 
@@ -100,6 +88,7 @@ The image includes the Codex CLI. Claude-Mem is a separate workstation component
 | Bun | 1.5.0 | Verify the npm archive and keep the binary private to the bundle. No shell configuration changes. |
 | [Dagu CLI](install-dagu.sh) | [2.32.2](https://github.com/dagucloud/dagu/releases/tag/v2.32.2) for Linux ARM64 and x86-64 | Verify the release archive during the build and check the version offline. |
 | [Codex CLI](../container/Dockerfile) | 0.180.0 | Verify the release archive during the build and check the version offline. |
+| [Claude Code](https://downloads.claude.ai/claude-code-releases/2.1.358/manifest.json) | 2.1.358 | Verify the native Linux binary against the published checksum and check the version offline. |
 
 The Claude-Mem bundle lives in `~/.local/share/agent-workspace/claude-mem-790093ff8449a213253d6579cb4063cf0d5ddfbf/`. It contains `bin/bun`, the reviewed source and the plugin under `source/plugin/`. Rerunning the installer checks the existing version. A failed check leaves the existing installation in place.
 

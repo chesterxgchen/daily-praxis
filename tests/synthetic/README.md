@@ -14,6 +14,10 @@ These [checks](check-source.mjs) exercise selected functions from the pinned Cla
 
 Run `./tests/synthetic/check-install.sh` to check Docker prerequisites, headless setup, preservation of existing boards and Linux Obsidian launchers. Run `./tests/synthetic/check-skills.sh` to test the optional skill installer. Both use temporary home directories and run offline. The [Dagu scheduler check](../../install/README.md#test-scheduling-locally) runs in the offline Compose example. It verifies that Dagu honors a non-UTC timezone and records successful and failed runs.
 
+## Test agent isolation
+
+After building both agent images, run [check-agents.sh](check-agents.sh). It starts two temporary Compose projects with networking disabled and [fake CLIs](fake-agent.py) mounted over the binaries. It tests prompt delivery, key selection and permissions, error handling, Dagu invocation and history after restart. No real account or model is involved. The installer separately checks the actual CLI versions in each image.
+
 ## Reproduce the checks
 
 Start at the root of the Daily Praxis checkout. Use Node.js with built-in SQLite and TypeScript support on macOS or Linux. The example uses Node 26.7.0. Run the source checks in a fresh extraction. No Claude-Mem installation, account or real session is needed. The curl command downloads public source code. The checks themselves use local files.

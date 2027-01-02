@@ -1,0 +1,52 @@
+#!/bin/bash
+# Use in a private copy. The offline demo needs only prepare.sh.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+case "$#:${1:-}" in
+  1:status|1:stop|1:check|1:ask|1:start) ;;
+  *) echo "Usage: ./praxis check|ask|start|status|stop" >&2; exit 2 ;;
+esac
+name=${PWD##*/}
+[[ $name =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "Use a lowercase agent folder name." >&2; exit 1; }
+export PRAXIS_UID PRAXIS_GID PRAXIS_AGENT
+PRAXIS_UID=$(id -u)
+PRAXIS_GID=$(id -g)
+# Status and stop must still work if the client setting or credential is gone.
+PRAXIS_AGENT=unused
+compose=(docker compose -p "daily-praxis-agent-$name" -f compose.yaml -f compose.agent.yaml)
+case "$1" in
+  stop) exec "${compose[@]}" stop scheduler ;;
+  status)
+    "${compose[@]}" ps --all
+    if [[ -n $("${compose[@]}" ps --status running --quiet scheduler) ]]; then
+      exec "${compose[@]}" exec -T scheduler dagu ls -n -l --local-time
+    fi
+    exit 0 ;;
+esac
+
+PRAXIS_AGENT=$(cat client)
+case "$PRAXIS_AGENT" in
+  codex|claude) ;;
+  *) echo "Write codex or claude to the client file." >&2; exit 1 ;;
+esac
+key="secrets/$PRAXIS_AGENT.key"
+if [[ $EUID == 0 || -L secrets || -L $key || ! -f $key || -L state ]]; then
+  echo "Run as a regular user with a private $key and no symlinks in secrets or state." >&2
+  exit 1
+fi
+mkdir -p state
+run=("${compose[@]}" run --rm -T --no-deps scheduler)
+case "$1" in
+  ask) exec "${run[@]}" praxis-agent ;;
+  check|start)
+    # Expand the workflow paths inside the container.
+    # shellcheck disable=SC2016
+    "${run[@]}" bash -ec '
+      praxis-agent --check
+      for dag in dags/*.yaml; do dagu validate "$dag"; done
+    '
+    if [[ $1 == start ]]; then
+      exec "${compose[@]}" up -d --wait scheduler
+    fi ;;
+esac
