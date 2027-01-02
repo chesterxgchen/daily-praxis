@@ -66,6 +66,18 @@ YAML
   chmod 0644 "secrets/$client.key"
   reject ./praxis check
   chmod 0600 "secrets/$client.key"
+
+  # Let Dagu discover both workflow extensions and exclude its test files.
+  mv dags/answer.yaml dags/answer.yml
+  ./praxis check
+  mv dags/answer.yml dags/answer.yaml
+  printf 'steps: [\n' >dags/broken.yml
+  reject ./praxis start
+  grep -qF 'broken.yml' "$work/out" "$work/err"
+  mv dags/broken.yml dags/answer.test.yaml
+  ./praxis check
+  echo "PASS $client workflow discovery and invalid workflow rejection"
+
   [[ $(echo 'input with $ and *' | ./praxis ask) == "$client reply" ]]
   reject ./praxis ask </dev/null
   reject ./praxis ask <<<fail

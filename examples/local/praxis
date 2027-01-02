@@ -40,11 +40,9 @@ run=("${compose[@]}" run --rm -T --no-deps scheduler)
 case "$1" in
   ask) exec "${run[@]}" praxis-agent ;;
   check|start)
-    # Expand the workflow paths inside the container.
-    # shellcheck disable=SC2016
     "${run[@]}" bash -ec '
       praxis-agent --check
-      for dag in dags/*.yaml; do dagu validate "$dag"; done
+      dagu validate dags/
     '
     if [[ $1 == start ]]; then
       exec "${compose[@]}" up -d --wait scheduler
