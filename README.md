@@ -45,6 +45,8 @@ These practices draw on [Dewei Zhai’s account of working with agents](https://
 
 **Daily Praxis permission rule** — An agent needs authorization to send a message. It identifies itself when it writes on your behalf.
 
+Try the [work overview](overview/README.md) to inspect a session, trace a failed check and record a private draft decision. The standalone demo uses fictional records.
+
 ## Install
 
 Run the same commands on macOS and Linux. The [installer](install.sh) detects the operating system and CPU. It checks Docker, builds the scheduler and agent images and sets up a local vault and Claude-Mem. Install Docker with Compose v2 first. On a Linux server without a display, it skips Obsidian Desktop.

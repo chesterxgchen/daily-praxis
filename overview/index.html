@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Work overview · Daily Praxis</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%230d6555'/%3E%3Cpath d='M9 27V9h11a6 6 0 0 1 0 12h-5m0 6V15h5' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="frame nav">
+        <div class="brand">
+          <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+            <rect width="36" height="36" rx="10" fill="#116452" />
+            <path
+              d="M9 27V9h11a6 6 0 0 1 0 12h-5"
+              stroke="white"
+              stroke-width="3"
+              fill="none"
+              stroke-linejoin="round"
+            />
+            <path d="M15 27V15h5" stroke="#9ce7b9" stroke-width="3" fill="none" /></svg
+          >Daily Praxis
+        </div>
+        <span class="divider"></span><span class="project">Local workspace</span>
+        <div class="right">
+          <span id="lock">Private review</span><span class="sep"></span><span id="sync">Connecting…</span
+          ><button id="refresh" class="icon" aria-label="Refresh overview" title="Refresh overview">↻</button>
+        </div>
+      </div>
+    </header>
+    <main class="frame">
+      <div class="intro">
+        <div>
+          <h1>Work overview</h1>
+          <div id="summary" aria-live="polite">Connecting to your workers…</div>
+        </div>
+        <span id="today"></span>
+      </div>
+      <div id="alerts" role="status"></div>
+      <div class="layout">
+        <div class="left">
+          <section class="card">
+            <div class="bar">
+              <h2>Assignments</h2>
+              <small id="mode"></small>
+            </div>
+            <div class="grid head">
+              <div>Agent</div>
+              <div>Status</div>
+              <div>Items</div>
+              <div>Last check</div>
+              <div></div>
+            </div>
+            <div id="assignments"></div>
+          </section>
+          <section class="card" id="browse">
+            <div class="bar">
+              <div>
+                <h2 id="listTitle">Items</h2>
+                <small id="listed"></small>
+              </div>
+            </div>
+            <div class="search">
+              <input
+                type="search"
+                id="search"
+                placeholder="Search number, title, owner or status"
+                aria-label="Search items"
+              />
+            </div>
+            <div id="items"></div>
+          </section>
+          <section class="card" id="feed">
+            <div class="bar">
+              <h2>Activity</h2>
+              <div class="filters">
+                <select id="owner" aria-label="Filter activity by agent">
+                  <option value="">All agents</option>
+                </select>
+                <select id="kind" aria-label="Filter activity by type">
+                  <option value="">All activity</option>
+                  <option value="agent">Agent sessions</option>
+                  <option value="run">Workflow checks</option>
+                  <option value="bad">Failures</option>
+                </select>
+              </div>
+            </div>
+            <div id="events"></div>
+            <button id="more" class="wide" hidden>Show more</button>
+          </section>
+        </div>
+        <aside id="panel" class="card" aria-label="Assignment details">
+          <div id="identity"></div>
+          <div class="tabs" id="tabs"></div>
+          <div id="detail"></div>
+          <div id="chat" hidden>
+            <div id="context"></div>
+            <div id="messages" aria-live="polite"></div>
+            <form id="composer">
+              <label for="question" id="label"></label
+              ><textarea
+                id="question"
+                placeholder="Ask about this assignment…"
+                rows="3"
+                maxlength="3000"
+              ></textarea>
+              <div class="sendbar">
+                <span id="cost"></span><button id="send" class="primary">Send</button>
+              </div>
+            </form>
+          </div>
+          <div id="notice" role="status" hidden></div>
+        </aside>
+      </div>
+      <footer><span>Daily Praxis</span><span>Times shown in your local timezone</span></footer>
+    </main>
+  </body>
+</html>

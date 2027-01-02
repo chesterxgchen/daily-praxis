@@ -1,0 +1,70 @@
+# Synthetic data only. Run via demo.sh from a checkout with all three components.
+x-base: &base
+  image: ${PRAXIS_IMAGE_REPOSITORY:-daily-praxis}:scheduler
+  pull_policy: never
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+services:
+  connector:
+    <<: *base
+    network_mode: none
+    volumes:
+      - ../../connectors:/connectors:ro
+      - .:/config:ro
+      - exchange:/var/lib/praxis
+    entrypoint: ["python3", "-B", "/connectors/fetch.py", "--output", "/var/lib/praxis/source.json", "--config"]
+  workflow:
+    <<: *base
+    network_mode: none
+    volumes:
+      - ../../workflow:/workflow:ro
+      - ../local/roles:/work/roles:ro
+      - exchange:/exchange:ro
+      - data:/var/lib/praxis
+    command:
+      - python3
+      - -B
+      - /workflow/run.py
+      - --demo
+      - --queue
+      - issues
+      - --source
+      - /exchange/source.json
+      - --state
+      - /var/lib/praxis
+      - --agent
+      - reviewer
+      - --role
+      - /work/roles/example.md
+      - --limit
+      - "8"
+  worker:
+    <<: *base
+    network_mode: none
+    volumes:
+      - ../../overview:/app:ro
+      - data:/data
+      - channel:/var/lib/praxis
+    command: ["python3", "-B", "/app/worker.py", "--queue", "issues", "--state", "/data", "--demo"]
+    healthcheck:
+      test: ["CMD", "test", "-S", "/var/lib/praxis/worker.sock"]
+      interval: 1s
+      retries: 15
+  web:
+    <<: *base
+    depends_on:
+      worker: {condition: service_healthy}
+    ports: ["127.0.0.1:${OVERVIEW_PORT:-18765}:8080"]
+    volumes:
+      - ../../overview:/app:ro
+      - channel:/channels/issues:ro
+    command: ["python3", "-B", "/app/server.py", "--queues", "issues", "--port", "${OVERVIEW_PORT:-18765}"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "-H", "Host: 127.0.0.1:${OVERVIEW_PORT:-18765}", "http://127.0.0.1:8080/"]
+      interval: 1s
+      retries: 15
+volumes:
+  exchange:
+  data:
+  channel:

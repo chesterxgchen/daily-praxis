@@ -1,0 +1,82 @@
+# Disposable demo. No account credentials or access to external sources.
+name: daily-praxis-overview-demo
+x-base: &base
+  image: ${PRAXIS_IMAGE_REPOSITORY:-daily-praxis}:scheduler
+  pull_policy: never
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: [/tmp:mode=1777]
+x-worker: &worker
+  <<: *base
+  network_mode: none
+  command:
+    [
+      "sh",
+      "-ec",
+      "python3 -B /app/demo.py $$QUEUE && exec python3 -B /app/worker.py --queue $$QUEUE --state /tmp --demo",
+    ]
+  healthcheck:
+    test: ["CMD-SHELL", "test -S /var/lib/praxis/worker.sock"]
+    interval: 2s
+    timeout: 2s
+    retries: 10
+services:
+  issues:
+    <<: *worker
+    environment:
+      QUEUE: issues
+    volumes: [".:/app:ro", "issues:/var/lib/praxis"]
+  reviews:
+    <<: *worker
+    environment:
+      QUEUE: reviews
+    volumes: [".:/app:ro", "reviews:/var/lib/praxis"]
+  tickets:
+    <<: *worker
+    environment:
+      QUEUE: tickets
+    volumes: [".:/app:ro", "tickets:/var/lib/praxis"]
+  web:
+    <<: *base
+    depends_on:
+      issues: { condition: service_healthy }
+      reviews: { condition: service_healthy }
+      tickets: { condition: service_healthy }
+    ports: ["127.0.0.1:${OVERVIEW_PORT:-18766}:8080"]
+    volumes:
+      - .:/app:ro
+      - issues:/channels/issues:ro
+      - reviews:/channels/reviews:ro
+      - tickets:/channels/tickets:ro
+    command:
+      [
+        "python3",
+        "-B",
+        "/app/server.py",
+        "--queues",
+        "issues",
+        "reviews",
+        "tickets",
+        "--port",
+        "${OVERVIEW_PORT:-18766}",
+      ]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "curl",
+          "-fsS",
+          "-o",
+          "/dev/null",
+          "-H",
+          "Host: 127.0.0.1:${OVERVIEW_PORT:-18766}",
+          "http://127.0.0.1:8080/api/work",
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 10
+volumes:
+  issues:
+  reviews:
+  tickets:

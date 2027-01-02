@@ -1,0 +1,20 @@
+{
+  "source": "fixture",
+  "queue": "issues",
+  "items": [
+    {
+      "id": "42",
+      "revision": "v2",
+      "title": "Export drops the last row",
+      "status": "Open",
+      "author": "Example reporter",
+      "body": "Exporting a three-row list produces only two rows.",
+      "comments": [
+        {
+          "author": "Example reporter",
+          "body": "I reproduced it in CSV. The JSON export has all three rows."
+        }
+      ]
+    }
+  ]
+}
