@@ -2,9 +2,9 @@
 
 **Learn to work better with AI agents every day.**
 
-The goal is to give agents enough context and authority to carry work forward while you’re away, then review the results together. Each review should make the next task easier to start, easier to check, or less likely to repeat a mistake.
+The goal is to give agents enough context and authority to carry work forward while you’re away. That includes looking back at their own work, finding mistakes and checking whether their corrections helped.
 
-Suppose an agent compares two drafts and concludes that a missing option was rejected. You find no record of that decision. Together you add one question to the review checklist — *What evidence shows the decision changed?* The test comes on the next comparison. Can the agent spot the uncertainty without a reminder?
+Suppose an agent compares two drafts and concludes that a missing option was rejected. Later, it checks the decision record and finds no evidence for that conclusion. It proposes a question for future comparisons — *What evidence shows the decision changed?* After the next comparison, it checks whether that question caught the same mistake.
 
 ## Why the name
 
@@ -38,7 +38,9 @@ These practices draw on [Dewei Zhai’s account of working with agents](https://
 3. **Give a persistent agent responsibility for asynchronous communication.** It handles the whole exchange, avoids duplicate questions and routes replies back to the requesting agents. They can keep working while they wait.
 4. **Schedule local checks and wake agents selectively.** Let scripts do the routine polling and record failures. Call the model only when a result needs judgment.
 5. **See every session in one window.** Give each session a row showing its status. Open the one that needs you, make a decision and return to the same overview.
-6. **Have AI lead regular retrospectives.** The agent revisits boards, cards and decisions. In shadow mode, it records what it would do before seeing your decision, without taking action. Review disagreements together to improve both the skill and your own judgment.
+6. **AI retrospectives, AI retrospectives, and more AI retrospectives.** AI can only revisit what was recorded. That’s why practice 1 matters. The agent repeatedly examines the whiteboards, decisions and knowledge cards, looks for problems and checks whether earlier changes helped.
+
+   For example, Dewei put the decision skill from practice 2 into **shadow mode**. Each night the agent independently replayed the day’s decisions without acting, then compared its choices with his. He examined each disagreement. Sometimes he could have made a better decision. Sometimes the skill needed work. He made changes and repeated the process.
 
 **Daily Praxis permission rule** — An agent needs authorization to send a message. It identifies itself when it writes on your behalf.
 
