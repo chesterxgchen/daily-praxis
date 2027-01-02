@@ -4,7 +4,9 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd -P)
 source "$here/common.sh"
 [[ $# -eq 0 || ( $# -eq 1 && $1 == --check ) ]] || fail "Usage: $0 [--check]"
-docker compose version >/dev/null || fail "Install Docker with Compose v2."
+command -v docker >/dev/null || fail "Install the Docker CLI with Compose v2."
+docker compose version >/dev/null 2>&1 || fail "Install Docker Compose v2."
+docker info >/dev/null 2>&1 || fail "Cannot reach the Docker engine. Check that it is running and accessible."
 image=daily-praxis:local
 if [[ $# -eq 0 ]]; then
   docker build -t "$image" "$here/../container"

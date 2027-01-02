@@ -4,9 +4,16 @@ set -euo pipefail
 [[ $# -eq 0 ]] || { echo "Usage: $0" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 "$here/../../install/install-dagu.sh" --check
-docker run --rm --pull=never --network none --read-only --tmpfs /tmp:mode=1777 \
-  -i daily-praxis:local bash -s <<'CONTAINER'
+example=(docker compose -f "$here/../../examples/local/compose.yaml"
+  run --rm -T --user "$(id -u):$(id -g)" scheduler)
+TZ="" "${example[@]}" bash -ec '[[ ${TZ:-} == America/Los_Angeles ]]'
+echo "PASS example defaults to Pacific time."
+
+# Phoenix is UTC-7 year-round. The slot below would be 15 hours old in UTC,
+# outside the catch-up window, so a scheduler ignoring TZ will fail this check.
+TZ=America/Phoenix "${example[@]}" bash -s <<'CONTAINER'
 set -euo pipefail
+[[ ${TZ:-} == America/Phoenix ]] || { echo "Compose did not pass TZ to the scheduler." >&2; exit 1; }
 bin=/usr/local/bin/dagu
 
 umask 077
@@ -29,10 +36,9 @@ trap 'exit 1' HUP INT TERM
 cd "$work"
 mkdir -p home/.dagu/dags tmp
 # A fresh environment isolates credentials, contexts and Dagu path overrides.
-dagu=(/usr/bin/env -i HOME="$work/home" DAGU_HOME="$work/home/.dagu" TMPDIR="$work/tmp" PATH=/usr/local/bin:/usr/bin:/bin "$bin")
+dagu=(/usr/bin/env -i TZ="$TZ" HOME="$work/home" DAGU_HOME="$work/home/.dagu" TMPDIR="$work/tmp" PATH=/usr/local/bin:/usr/bin:/bin "$bin")
 cat > home/.dagu/config.yaml <<'YAML'
 host: "127.0.0.1"
-tz: UTC
 check_updates: false
 auth:
   mode: builtin
@@ -40,8 +46,15 @@ scheduler:
   port: 0
 YAML
 
-# One UTC slot eight hours ago, outside the release's generated six-hour default.
-slot=$(python3 -c 'from datetime import datetime, timedelta, timezone; print((datetime.now(timezone.utc) - timedelta(hours=8)).strftime("%M %H * * *"))')
+# One local slot eight hours ago, outside the release's generated six-hour default.
+slot=$(python3 - <<'PYTHON'
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+local_time = datetime.now(ZoneInfo("America/Phoenix"))
+print((local_time - timedelta(hours=8)).strftime("%M %H * * *"))
+PYTHON
+)
 cat > home/.dagu/dags/marker.yaml <<YAML
 schedule: "$slot"
 catchup_window: 12h
@@ -72,7 +85,7 @@ if [[ "$status" != succeeded ]]; then
   tail -20 scheduler.log >&2
   exit 1
 fi
-echo "PASS scheduler caught up one missed slot and recorded success."
+echo "PASS scheduler caught up one missed local slot and recorded success."
 
 cat > home/.dagu/dags/failure.yaml <<'YAML'
 steps:

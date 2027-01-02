@@ -38,7 +38,11 @@ elif [[ $os == darwin ]]; then
   info="$app/Contents/Info.plist"
   [[ $(/usr/bin/plutil -extract CFBundleIdentifier raw "$info") == md.obsidian ]] || fail "Unexpected application identifier."
   echo "Obsidian $(/usr/bin/plutil -extract CFBundleShortVersionString raw "$info") · $app"
+elif app=$(type -P obsidian || echo "$HOME/.local/bin/obsidian") && [[ -f "$app" && -x "$app" ]]; then
+  # Existing launchers may be symlinks or packages managed outside Daily Praxis.
+  echo "Using existing Obsidian · $app"
 else
+  [[ $check == 0 ]] || fail "Obsidian Desktop is missing."
   version=1.16.2
   case "$arch" in
     arm64)
@@ -53,17 +57,8 @@ else
     [[ -f "$1" && -x "$1" && ! -L "$1" ]] || fail "Expected an executable AppImage at $1"
     check_digest "$1" "$sha"
   }
-  [[ ! -L "$target" && ! -L "$HOME/.local/bin" ]] || fail "Refusing an install destination symlink."
-  if [[ -e "$target" ]]; then
-    verify_binary "$target"
-    echo "Obsidian $version · $target"
-  elif command -v obsidian >/dev/null; then
-    echo "Using existing Obsidian on PATH · $(command -v obsidian)"
-  else
-    [[ $check == 0 ]] || fail "Obsidian Desktop is missing."
-    install_binary "https://github.com/obsidianmd/obsidian-releases/releases/download/v$version/$image" "$sha" "$target"
-    echo "Obsidian $version · $target"
-  fi
+  install_binary "https://github.com/obsidianmd/obsidian-releases/releases/download/v$version/$image" "$sha" "$target"
+  echo "Obsidian $version · $target"
 fi
 
 # Keep personal knowledge outside the checkout and leave app settings alone.

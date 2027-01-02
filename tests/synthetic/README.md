@@ -12,7 +12,7 @@ These [checks](check-source.mjs) exercise selected functions from the pinned Cla
 
 ## Test the installers
 
-Run `./tests/synthetic/check-install.sh` to check headless workspace setup and preservation of existing boards. Run `./tests/synthetic/check-skills.sh` to test the optional skill installer. Both use temporary home directories and run offline. The [Dagu scheduler check](../../install/README.md#test-scheduling-locally) runs in the local scheduler image with networking disabled.
+Run `./tests/synthetic/check-install.sh` to check Docker prerequisites, headless setup, preservation of existing boards and Linux Obsidian launchers. Run `./tests/synthetic/check-skills.sh` to test the optional skill installer. Both use temporary home directories and run offline. The [Dagu scheduler check](../../install/README.md#test-scheduling-locally) runs in the offline Compose example. It verifies that Dagu honors a non-UTC timezone and records successful and failed runs.
 
 ## Reproduce the checks
 

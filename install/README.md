@@ -1,6 +1,6 @@
 # Install Daily Praxis
 
-Run these commands from the [Daily Praxis](../README.md) checkout as a regular user. The [installer](../install.sh) detects macOS or Linux and selects ARM64 or x86-64 binaries. Installation downloads packages from their upstream publishers. The check runs locally.
+Run these commands from the [Daily Praxis](../README.md) checkout as a regular user. The [installer](../install.sh) detects macOS or Linux and selects ARM64 or x86-64 binaries. The full installer checks the Docker CLI, Compose and engine before downloading packages or preparing the vault. The check runs locally.
 
 ```bash
 ./install.sh
@@ -12,7 +12,7 @@ Run these commands from the [Daily Praxis](../README.md) checkout as a regular u
 - Use Bash, curl, tar, gzip and either `sha256sum` or `shasum`. For scheduling, install Docker with Compose v2 and start the Docker engine. Docker Desktop on macOS and Docker Engine on Linux run the same image.
 - On macOS, install [Homebrew](https://brew.sh) if Obsidian or Node.js is missing.
 - On Linux, use a recent glibc distribution with libstdc++ and libatomic. On Debian and Ubuntu the latter package is `libatomic1`. A working Node.js with built-in SQLite and TypeScript support is reused. Otherwise the installer puts a verified Node.js binary inside the private Claude-Mem bundle.
-- On a Linux desktop, launching the Obsidian AppImage requires a graphical session and AppImage support, including FUSE. The installer can also use an existing `obsidian` command.
+- On a Linux desktop, launching the Obsidian AppImage requires a graphical session and AppImage support, including FUSE. The installer reuses an executable `obsidian` on PATH or at `~/.local/bin/obsidian`, including symlinks. The pinned digest applies only to a new AppImage download.
 
 ## Desktop and server setup
 
@@ -55,9 +55,11 @@ This builds the [scheduler image](../container/Dockerfile) locally for ARM64 or 
 ./tests/synthetic/check-dagu.sh
 ```
 
-The [test](../tests/synthetic/check-dagu.sh) runs with networking off and no host mounts. A temporary Dagu home contains one missed slot with a 12-hour catch-up window. The check requires both a marker and a successful run in history. Then it runs a failing job and checks the exit code and history. The container is removed on exit.
+The [test](../tests/synthetic/check-dagu.sh) runs in the offline example container with only the sample workflow and role mounted read-only. It checks that the scheduler honors a timezone override. A temporary Dagu home contains one missed slot with a 12-hour catch-up window. The check requires both a marker and a successful run in history. Then it runs a failing job and checks the exit code and history. The container is removed on exit.
 
-**Before scheduling real work**, set a catch-up policy for each workflow. Dagu 2.32.2 generates a base configuration with six hours of catch-up. Set `catchup_window: ""` to disable inherited replay.
+**Before scheduling real work**, choose the timezone for the schedule. Containers do not automatically inherit the host timezone. The example defaults to `America/Los_Angeles`, so an 08:00 job follows Pacific time across daylight saving changes. Set `TZ` to an IANA name such as `Europe/Berlin` in the shell or in `local/.env` before starting Compose from `local/`. Keep any explicit Dagu `tz` setting consistent and recreate existing containers after a change.
+
+Set a catch-up policy for each workflow. Dagu 2.32.2 generates a base configuration with six hours of catch-up. Set `catchup_window: ""` to disable inherited replay.
 
 ### Connect a private deployment
 

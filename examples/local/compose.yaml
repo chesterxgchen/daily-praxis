@@ -10,6 +10,8 @@ services:
     tmpfs:
       - /tmp:mode=1777
     environment:
+      # Change TZ to the IANA zone your schedules use.
+      TZ: "${TZ:-America/Los_Angeles}"
       HOME: /tmp
       DAGU_HOME: /tmp/dagu
       DAGU_AUTH_MODE: builtin

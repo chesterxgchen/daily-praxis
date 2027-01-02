@@ -46,7 +46,7 @@ These practices draw on [Dewei Zhai’s account of working with agents](https://
 
 ## Install
 
-Run the same commands on macOS and Linux. The [installer](install.sh) detects the operating system and CPU. It sets up a local vault and Claude-Mem, then uses Docker to build the scheduler image. Install Docker with Compose v2 first. On a Linux server without a display, it skips Obsidian Desktop.
+Run the same commands on macOS and Linux. The [installer](install.sh) detects the operating system and CPU. It checks Docker, builds the scheduler image and sets up a local vault and Claude-Mem. Install Docker with Compose v2 first. On a Linux server without a display, it skips Obsidian Desktop.
 
 ```bash
 ./install.sh
