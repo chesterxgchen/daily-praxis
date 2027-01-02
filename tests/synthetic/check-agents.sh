@@ -130,8 +130,8 @@ JSON
   mv secrets/new "secrets/login file"
 }
 check_cancellation() {
-  local pid label i status=0
-  write_login deadline
+  # Hold the login constant while exercising three independent cancellation paths.
+  write_login cancellation
   run_agent --check >/dev/null
   echo login-deadline >roles/slow
   cat >dags/cancel.yaml <<'YAML'
@@ -153,24 +153,40 @@ YAML
   '
   echo "PASS Dagu timeout removed the temporary Codex login"
 
-  # Give ask its own process group and send the same interrupt as terminal Ctrl-C.
-  write_login interrupt
+  check_ask_cancellation interrupt 130
+  check_ask_cancellation terminate 143
+}
+check_ask_cancellation() {
+  local mode=$1 expected=$2 pid project label i start status=0 containers volumes
   set -m
-  ./praxis ask <<<login-interrupt >"$work/out" 2>"$work/err" &
+  ./praxis ask <<<"login-$mode" >"$work/out" 2>"$work/err" &
   pid=$!
   for i in {1..150}; do
-    if [[ -f state/login-interrupt ]]; then break; fi
+    kill -0 "$pid" 2>/dev/null || { echo "ask exited before $mode" >&2; exit 1; }
+    if [[ -f state/login-$mode ]]; then break; fi
     sleep 0.1
   done
-  kill -INT -- "-$pid"
+  project="daily-praxis-probe-${PWD##*/}-$pid"
+  label="label=com.docker.compose.project=$project"
+  start=$SECONDS
+  if [[ $mode == interrupt ]]; then
+    kill -INT -- "-$pid"  # Terminal Ctrl-C reaches the entire process group.
+  else
+    kill -TERM "$pid"    # A supervisor can stop just the launcher.
+  fi
   wait "$pid" || status=$?
   set +m
-  [[ -f state/login-interrupt && $status == 130 ]]
-  label="label=com.docker.compose.project=daily-praxis-probe-${PWD##*/}-$pid"
-  [[ -z $(docker container ls -aq --filter "$label") ]]
-  [[ -z $(docker volume ls -q --filter "$label") ]]
+  containers=$(docker container ls -aq --filter "$label")
+  volumes=$(docker volume ls -q --filter "$label")
+  if [[ -n $containers || -n $volumes ]]; then
+    echo "Leftover containers or volumes after $mode" >&2
+    docker compose -p "$project" -f compose.yaml -f compose.agent.yaml down --remove-orphans -v --timeout 3
+    exit 1
+  fi
+  [[ -f state/login-$mode && $status == "$expected" ]]
+  (( SECONDS - start < 15 ))  # The fake client sleeps for 60 seconds.
   run_agent --check >/dev/null
-  echo "PASS interrupted ask removed its containers and socket volume without stopping the scheduler"
+  echo "PASS ask cleanup ($mode) removed its containers and volume and kept the scheduler running"
 }
 for client in codex claude; do
   cd "$work/$client-$suffix"

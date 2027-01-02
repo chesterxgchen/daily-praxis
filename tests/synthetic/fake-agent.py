@@ -25,8 +25,9 @@ assert prompt not in sys.argv
 assert "--timeout" not in sys.argv
 
 auth = {"CODEX_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CODEX_HOME"}
+slow_login = prompt in ("login-deadline", "login-interrupt", "login-terminate")
 if prompt.startswith("login-"):
-    expected = "fixture-" + prompt
+    expected = "fixture-login-cancellation" if slow_login else "fixture-" + prompt
     if client == "codex":
         assert auth.intersection(os.environ) == {"CODEX_HOME"}
         path = Path(os.environ["CODEX_HOME"]) / "auth.json"
@@ -47,7 +48,7 @@ else:
     assert auth.intersection(os.environ) == {variable}
     assert os.environ[variable] == key + ("-new" if prompt == "rotated" else "")
 
-if prompt in ("login-deadline", "login-interrupt"):
+if slow_login:
     Path("/var/lib/praxis", prompt).touch()
     time.sleep(60)
 

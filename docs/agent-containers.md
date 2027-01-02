@@ -135,6 +135,7 @@ The example has no schedule. Add one only when the role, data access and budget 
 **The host owns renewal.** Have the host CLI or secret manager renew the credential at the same path. Replace the file atomically with a private file, keeping the same owner and permissions. Docker can keep the old file mounted after replacement. When the reader sees the old file disappear or lose its last link, it exits so Docker can remount the path. The worker retries briefly. The scheduler stays up.
 
 - The reader rejects a changed Codex account and file-backed logins expiring within 60 seconds. Only the provider can confirm whether an opaque key or token is still valid.
+- Several rapid replacements can make Docker delay the reader restart beyond the worker’s retry window. The request then fails with `Credential reader unavailable`. Retry once the reader is running again.
 - If the new file is missing, invalid or unreadable, the request fails. Restore the source, run `./praxis check` and restart the agent if its reader is unavailable.
 - Stop the agent before switching clients, changing the source path or type, or moving the old file aside as a backup. A bind mount can keep following a renamed file. Run `./praxis check` and `./praxis start` after the change.
 

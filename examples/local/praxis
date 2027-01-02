@@ -69,12 +69,12 @@ mkdir -p state
 project="daily-praxis-probe-$name-$$"
 probe=(docker compose -p "$project" -f compose.yaml -f compose.agent.yaml)
 cleanup_probe() {
-  # On Ctrl-C, Compose can return before the one-off worker releases its volume.
-  # Even a successful down can leave that volume in use. Retry only this project.
+  # SIGTERM can reach only the launcher, leaving the one-off worker running.
+  # Remove it in this request's project and retry if the volume is still in use.
   local attempt volumes
   trap '' INT TERM
   for attempt in 1 2 3 4 5; do
-    if "${probe[@]}" down -v --timeout 3 >&2; then
+    if "${probe[@]}" down --remove-orphans -v --timeout 3 >&2; then
       volumes=$(docker volume ls -q --filter "label=com.docker.compose.project=$project") || return 1
       [[ -n $volumes ]] || return 0
     fi
