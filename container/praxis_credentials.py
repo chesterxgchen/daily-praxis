@@ -1,6 +1,7 @@
 """Read one host credential per launch and serve only the client's access material."""
 
 import base64
+from datetime import datetime, timezone
 import json
 import math
 import os
@@ -165,6 +166,9 @@ def environment(client, home):
     if access["kind"] == "codex-login":
         auth = {
             "auth_mode": "chatgpt",
+            # Codex needs a timestamp to attach the bearer token. The reader has
+            # already checked the token's actual expiry for this launch.
+            "last_refresh": datetime.now(timezone.utc).isoformat(),
             "tokens": {
                 "account_id": access["account"],
                 "access_token": access["access"],

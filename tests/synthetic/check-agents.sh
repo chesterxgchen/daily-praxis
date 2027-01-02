@@ -18,6 +18,8 @@ cleanup() {
   rm -rf -- "${work:?}"
 }
 trap cleanup EXIT
+docker run --rm -i --read-only --network none --pull=never --tmpfs /tmp:mode=1777 \
+  "${PRAXIS_IMAGE_REPOSITORY:-daily-praxis}:codex" python3 -B - <"$here/check-codex-auth.py"
 export PRAXIS_UID PRAXIS_GID
 PRAXIS_UID=$(id -u)
 PRAXIS_GID=$(id -g)
@@ -127,6 +129,49 @@ JSON
   fi
   mv secrets/new "secrets/login file"
 }
+check_cancellation() {
+  local pid label i status=0
+  write_login deadline
+  run_agent --check >/dev/null
+  echo login-deadline >roles/slow
+  cat >dags/cancel.yaml <<'YAML'
+working_dir: ..
+timeout_sec: 2
+steps:
+  - id: cancel
+    run: praxis-agent --timeout 30 < roles/slow
+YAML
+  reject compose exec -T scheduler dagu start dags/cancel.yaml
+  grep -q 'deadline exceeded' "$work/err" "$work/out"
+  [[ -f state/login-deadline ]]
+  compose exec -T scheduler bash -ec '
+    for i in {1..30}; do
+      if ! compgen -G "/tmp/praxis-*" >/dev/null; then exit 0; fi
+      sleep 0.1
+    done
+    exit 1
+  '
+  echo "PASS Dagu timeout removed the temporary Codex login"
+
+  # Give ask its own process group and send the same interrupt as terminal Ctrl-C.
+  write_login interrupt
+  set -m
+  ./praxis ask <<<login-interrupt >"$work/out" 2>"$work/err" &
+  pid=$!
+  for i in {1..150}; do
+    if [[ -f state/login-interrupt ]]; then break; fi
+    sleep 0.1
+  done
+  kill -INT -- "-$pid"
+  wait "$pid" || status=$?
+  set +m
+  [[ -f state/login-interrupt && $status == 130 ]]
+  label="label=com.docker.compose.project=daily-praxis-probe-${PWD##*/}-$pid"
+  [[ -z $(docker container ls -aq --filter "$label") ]]
+  [[ -z $(docker volume ls -q --filter "$label") ]]
+  run_agent --check >/dev/null
+  echo "PASS interrupted ask removed its containers and socket volume without stopping the scheduler"
+}
 for client in codex claude; do
   cd "$work/$client-$suffix"
   echo "fixture-$client-new" >secrets/new
@@ -163,6 +208,7 @@ for client in codex claude; do
   [[ $(run_agent <<<login-renewed) == "$client reply" ]]
   PRAXIS_AGENT=$client compose exec -T scheduler bash -ec '! compgen -G "/tmp/praxis-*"'
   echo "PASS $client login rotation, expiry, validation, renewal and cleanup"
+  if [[ $client == codex ]]; then PRAXIS_AGENT=codex check_cancellation; fi
 done
 
 client=claude

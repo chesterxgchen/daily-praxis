@@ -16,7 +16,9 @@ Run `./tests/synthetic/check-install.sh` to check Docker prerequisites, headless
 
 ## Test agent isolation
 
-After building both agent images, run [check-agents.sh](check-agents.sh). It starts two temporary Compose projects with networking disabled and [fake CLIs](fake-agent.py) mounted over the binaries. It tests workflow discovery, prompt delivery, key selection and permissions, client timeouts, error handling, Dagu invocation and history after restart. It also replaces keys and login files while the scheduler runs. The tests check expiry, account changes, permission changes, recovery after renewal, isolation of refresh tokens and removal of temporary CLI files. No real account or model is involved. The installer separately checks the actual CLI versions in each image.
+After building both agent images, run [check-agents.sh](check-agents.sh). It starts two temporary Compose projects with networking disabled and [fake CLIs](fake-agent.py) mounted over the binaries. It tests workflow discovery, prompt delivery, key selection and permissions, client timeouts, error handling, Dagu invocation and history after restart. It also replaces keys and login files while the scheduler runs. The tests check expiry, account changes, permission changes, recovery after renewal, isolation of refresh tokens and removal of temporary CLI files. A two-second Dagu timeout and a simulated Ctrl-C exercise cleanup after interruption.
+
+[The Codex header check](check-codex-auth.py) runs the installed CLI against a loopback HTTP server inside a network-disabled container. It requires the expected bearer token and account ID on the model request. Checking local login status alone cannot confirm that the CLI sends both headers. No real account or model is involved.
 
 ## Reproduce the checks
 

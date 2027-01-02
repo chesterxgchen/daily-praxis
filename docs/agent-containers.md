@@ -12,7 +12,7 @@ The [Dockerfile](../container/Dockerfile) builds both targets from the same base
 
 ## Try it offline
 
-From the checkout, build the images and run the synthetic two-agent test. It uses disposable keys, fake clients and no network during the test.
+From the checkout, build the images and run the synthetic two-agent test. It uses disposable credentials and fake clients for the workflows. A separate check runs the installed Codex CLI against a local mock provider and verifies the outgoing login headers. The containers have no external network access.
 
 ```bash
 ./install/install-dagu.sh
@@ -87,7 +87,9 @@ For a Codex reviewer with a file-backed sign-in, confirm the intended account fi
 )
 ```
 
-Each agent has a separate [credential reader](../container/praxis_credentials.py) running the scheduler image with networking disabled. It mounts just the selected host file read-only. The worker receives a key, token or temporary login over a private Unix socket. Codex gets an account ID, access token and ID token in a temporary `auth.json`. Claude gets one credential environment variable. Refresh tokens stay with the reader. The launcher removes the temporary CLI directories on return.
+Each agent has a separate [credential reader](../container/praxis_credentials.py) running the scheduler image with networking disabled. It mounts just the selected host file read-only. The worker receives a key, token or temporary login over a private Unix socket. Codex gets an account ID, access token and ID token in a temporary `auth.json`. Claude gets one credential environment variable. Refresh tokens stay with the reader. For Codex, the launcher sets `last_refresh` to the current UTC time on the temporary copy so the CLI sends the access token. The host still owns renewal and the reader checks the access token’s original expiry.
+
+The launcher removes its temporary directory on return. A separate cleanup process watches a pipe from the launcher so it can remove the same directory if a workflow timeout kills the whole step. Interrupting `praxis ask` also triggers cleanup of its temporary Docker project. This can take a few seconds while Docker releases the socket volume.
 
 Trust every workflow in a worker because it can request that worker’s access material. The [Compose override](../examples/local/compose.agent.yaml) enables outbound access for the worker. The example uses direct provider APIs. For managed accounts, use an approved private integration that preserves required sign-in, routing, hooks and policies. Never mount your desktop home or the Docker socket.
 

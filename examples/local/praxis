@@ -66,8 +66,24 @@ fi
 mkdir -p state
 
 # A one-off check or prompt must not change the running agent's reader or schedules.
-probe=(docker compose -p "daily-praxis-probe-$name-$$" -f compose.yaml -f compose.agent.yaml)
-trap '"${probe[@]}" down -v --timeout 3 >&2' EXIT
+project="daily-praxis-probe-$name-$$"
+probe=(docker compose -p "$project" -f compose.yaml -f compose.agent.yaml)
+cleanup_probe() {
+  # On Ctrl-C, Compose can return before the one-off worker releases its volume.
+  # Even a successful down can leave that volume in use. Retry only this project.
+  local attempt volumes
+  trap '' INT TERM
+  for attempt in 1 2 3 4 5; do
+    if "${probe[@]}" down -v --timeout 3 >&2; then
+      volumes=$(docker volume ls -q --filter "label=com.docker.compose.project=$project") || return 1
+      [[ -n $volumes ]] || return 0
+    fi
+    if [[ $attempt != 5 ]]; then sleep 1; fi
+  done
+  echo "Could not remove the temporary volume for $project." >&2
+  return 1
+}
+trap cleanup_probe EXIT
 "${probe[@]}" up -d credentials >&2
 run=("${probe[@]}" run --rm -T --no-deps scheduler)
 case "$1" in

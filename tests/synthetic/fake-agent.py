@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline stand-in for the one CLI installed in an agent image."""
 
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -31,6 +32,9 @@ if prompt.startswith("login-"):
         path = Path(os.environ["CODEX_HOME"]) / "auth.json"
         assert path.parent == Path.home().parent / "config" and path.stat().st_mode & 0o777 == 0o600
         login = json.loads(path.read_text())
+        refreshed = datetime.fromisoformat(login["last_refresh"])
+        assert refreshed.utcoffset() == timezone.utc.utcoffset(None)
+        assert abs(time.time() - refreshed.timestamp()) < 30
         assert login["tokens"]["account_id"] == "test-account"
         assert login["tokens"]["access_token"].endswith("." + expected)
         assert login["tokens"]["refresh_token"] == "" and "fixture-refresh" not in str(login)
@@ -42,6 +46,10 @@ else:
     variable = "CODEX_API_KEY" if client == "codex" else "ANTHROPIC_API_KEY"
     assert auth.intersection(os.environ) == {variable}
     assert os.environ[variable] == key + ("-new" if prompt == "rotated" else "")
+
+if prompt in ("login-deadline", "login-interrupt"):
+    Path("/var/lib/praxis", prompt).touch()
+    time.sleep(60)
 
 if prompt == "slow":
     time.sleep(3)

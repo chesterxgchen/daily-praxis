@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -101,6 +102,31 @@ def claude(prompt, model, auth, work, timeout):
 PLUGINS = {"codex": codex, "claude": claude}
 
 
+def cleanup_guard(tmp):
+    # A hard workflow timeout can kill the entire step without running finally.
+    # A separate session sees EOF when the launcher closes or loses its pipe.
+    # The guard starts before authentication and inherits no prompt or credentials.
+    return subprocess.Popen(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            "import shutil, sys; sys.stdin.read(); shutil.rmtree(sys.argv[1], ignore_errors=True)",
+            tmp,
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env={},
+        start_new_session=True,
+    )
+
+
+def terminate(signum, frame):
+    # Unwind subprocess.run and TemporaryDirectory on a Dagu cancellation.
+    raise SystemExit(128 + signum)
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Read one prompt from stdin and print only the final answer."
@@ -122,11 +148,12 @@ def main():
     client = installed[0]
     if os.getuid() == 0:
         raise AgentError("Run as the deployment user.")
+    signal.signal(signal.SIGTERM, terminate)
     os.umask(0o077)
     prompt = "" if args.check else sys.stdin.read()
     if not args.check and not prompt.strip():
         raise AgentError("Provide a prompt on stdin.")
-    with tempfile.TemporaryDirectory(dir="/tmp", prefix="praxis-") as tmp:
+    with tempfile.TemporaryDirectory(dir="/tmp", prefix="praxis-") as tmp, cleanup_guard(tmp):
         # Keep the short-lived login outside the CLI's working directory.
         work = Path(tmp) / "work"
         home = Path(tmp) / "config"
