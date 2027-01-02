@@ -15,7 +15,7 @@ Open [the work overview](http://127.0.0.1:18766/). Set `OVERVIEW_PORT` before st
 
 1. Choose **View failure** to see why ticket intake stopped. The last successful snapshot remains available. Open **DEMO-7** to see priority, components and fix version.
 2. Select **Change review**, then **119**. Expand **Reviews**, **Checks** and **Files**. Select a related session to trace the draft back to the review.
-3. Filter **Activity** to show only sessions or failures. Workflow checks and agent sessions have separate rows and timestamps.
+3. Filter **Activity** by **Failures**. Open the workflow check labeled **Model request failed** and follow **Analysis · 42 · failed**. Return via **Workflow check · failed** to see the original run. The later successful attempt for the same issue has its own link. Links use the session’s `run_id` and only appear while both records are available.
 4. Open a draft and choose **Conversation**. Send a question, then return to **Details**. Mark the draft verified and record your decision. These actions only update the private journal.
 5. Use the refresh button to reread the workers. The page reports the source timestamp separately from the page update time. Refreshing never starts a source or model call.
 
@@ -41,7 +41,9 @@ The web container has no workflow state mount, credentials or model CLI. It acce
 
 The worker reads the queue's atomically replaced `overview.json` (schema 1, up to 64 MiB). [The synthetic fixture](demo.py) illustrates the format. Each item needs an ID, title and revision. Evidence can include comments, reviews, checks, files and partial patches. Only HTTPS source links are clickable. Missing or partial evidence requires checking the original source.
 
-Delivery, verification and owner acceptance are distinct. Verification and decisions bind to the specific queue, agent, item, source revision, draft ID and text. A changed or superseded version cannot inherit acceptance. Failed, running or old snapshots block new decisions. Set `--max-age` to the maximum acceptable source age in seconds, default 86400. Decisions never post replies, approve pull requests, update tickets or start revisions.
+Delivery, verification and owner acceptance are distinct. Verification and decisions bind to the specific queue, agent, item, source revision, draft ID and text. A changed or superseded version cannot inherit acceptance. A failed source or budget check blocks all decisions, as do running or old snapshots. A failed model request affects only that item. Other current drafts stay reviewable while the queue waits for a retry. Set `--max-age` to the maximum acceptable source age in seconds, default 86400. Decisions never post replies, approve pull requests, update tickets or start revisions.
+
+Each item conversation shows the title and revision you are discussing. If the item changes, the worker rejects a question for the previous revision before reserving a call. Refresh to review the new evidence, then reopen **Conversation**. Your unsent text remains available. Each revision starts a separate thread. Older messages remain in the journal and stay out of the new prompt.
 
 Messages and decisions stay in `/data/reviews.sqlite` until you remove that private state. The page shows the last 50 events per record. A live question sends the selected record, assignment status, role instructions and up to six recent events to the configured model provider. Reserved calls count even on provider failure. Closing the tab does not cancel a running request. Demo mode uses a separate journal and scripted replies.
 

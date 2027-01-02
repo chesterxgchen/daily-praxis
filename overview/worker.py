@@ -83,7 +83,9 @@ class Worker:
             raise Refused("Restart the overview worker with --demo for this synthetic snapshot.")
         data["demo"] = self.demo
         data["chat"] = "demo" if self.demo else "live" if self.budget else "disabled"
-        if self.budget:
+        if self.budget and data.get("calls") is None:
+            data.update(chat="disabled", chat_error="Wait for a successful budget check before asking.")
+        elif self.budget:
             try:
                 data["calls"] = self.budget.used(self.state)
             except (OSError, ValueError):
@@ -159,15 +161,22 @@ class Worker:
             record = next((r for r in data.get(group, []) if r["id"] == key), None)
         if not record:
             raise Refused("This record is no longer available. Refresh the overview.")
-        ref = record["version"] if group == "drafts" else fingerprint(self.queue, data["agent"], group, key)
+        if group == "drafts":
+            ref = record["version"]
+        elif group == "items":
+            # Bind both the revision and the evidence shown. Even a producer reusing a
+            # revision for changed content cannot silently send that content in a new turn.
+            ref = fingerprint(self.queue, data["agent"], group, key, record["revision"], record)
+        else:
+            ref = fingerprint(self.queue, data["agent"], group, key)
+        if op != "detail" and msg.get("ref") != ref:
+            raise Refused("This record changed. Refresh and review the latest version before sending.")
         with self.connect() as db:
             history = db.execute(
                 "SELECT kind, text, at FROM events WHERE ref=? ORDER BY rowid DESC LIMIT 50", (ref,)
             ).fetchall()[::-1]
         if op == "detail":
             return dict(record=record, history=history, ref=ref)
-        if msg.get("ref") != ref:
-            raise Refused("This record changed. Read the latest version first.")
         if op == "decision" and group == "drafts":
             self.decide(data, record, msg["text"])
         elif op == "ask":

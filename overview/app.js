@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 let work = {},
   target,
   current,
+  conversationRef,
   panel = "Details",
   limit = 10,
   epoch = 0,
@@ -200,6 +201,7 @@ function evidence(node, i) {
     row("Owner", i.owner || "Unassigned"),
     row("Author", i.author),
     row("Updated", date(i.updated_at)),
+    row("Revision", i.revision),
   );
   if (i.head) node.append(row("Head", i.head));
   if (typeof i.draft === "boolean") node.append(row("Draft PR", i.draft ? "Yes" : "No"));
@@ -227,6 +229,8 @@ function evidence(node, i) {
       const item = el("div", "reply");
       for (const [field, value] of Object.entries(entry)) {
         if (field === "url") item.append(link(value, "Open source"));
+        else if (field === "head_status") item.append(row("Review against current head", value));
+        else if (field === "commit_id") item.append(row("Reviewed commit", value));
         else if (field === "body") item.append(el("p", "", value));
         else if (field === "patch") item.append(el("pre", "code patch", value || "Patch unavailable"));
         else item.append(row(field, field === "created_at" ? date(value) : String(value ?? "—")));
@@ -264,8 +268,20 @@ function draftDetail(node, a, d) {
 function related(node, a, r) {
   const { group } = target;
   const item = group === "items" ? r.id : r.item_id;
-  if (!item) return;
   const links = el("div", "block", el("h3", "", "Related records"));
+  if (group === "runs") {
+    for (const session of a.sessions.filter((s) => s.run_id === r.id)) {
+      links.append(jump("sessions", session.id, [session.role, session.item_id, session.status].join(" · ")));
+    }
+    if (links.childElementCount > 1) node.append(links);
+    return;
+  }
+  if (group === "sessions") {
+    const run = a.runs.find((check) => check.id === r.run_id);
+    if (run)
+      links.append(jump("runs", run.id, "Workflow check · " + run.status + " · " + date(run.started_at)));
+  }
+  if (!item) return;
   if (group !== "items" && a.items.some((i) => i.id === item))
     links.append(jump("items", item, "Current item · " + item));
   if (group !== "drafts") {
@@ -284,6 +300,14 @@ function related(node, a, r) {
   }
   if (links.childElementCount > 1) node.append(links);
 }
+function openPanel(name) {
+  panel = name;
+  if (name === "Conversation") {
+    conversationRef = current.ref;
+    notice("");
+  }
+  render();
+}
 function render() {
   const { queue: q, group, id } = target,
     a = work[q],
@@ -297,16 +321,7 @@ function render() {
   const { record: r, history } = current;
   for (const name of ["Details", "Drafts", "Conversation"]) {
     const label = name === "Drafts" ? name + " " + a.drafts.length : name;
-    $("tabs").append(
-      button(
-        panel === name ? "on" : "",
-        () => {
-          panel = name;
-          render();
-        },
-        label,
-      ),
-    );
+    $("tabs").append(button(panel === name ? "on" : "", () => openPanel(name), label));
   }
   if (panel === "Drafts") {
     if (!a.drafts.length) node.append(el("p", "", "No private drafts yet."));
@@ -328,7 +343,16 @@ function render() {
     $("chat").hidden = false;
     node.hidden = true;
     const chat = $("messages");
-    chat.replaceChildren(el("h3", "", group === "assignment" ? q : group + " · " + id));
+    const title = {
+      assignment: q,
+      items: id + " · " + r.title,
+      runs: "Workflow check · " + r.status,
+      sessions: r.role + " · " + r.item_id + " · " + r.status,
+      drafts: "Draft · " + r.item_id,
+    }[group];
+    $("context").replaceChildren(el("h3", "", title));
+    if (r.revision) $("context").append(row("Revision", r.revision));
+    chat.replaceChildren();
     for (const [kind, text, at] of history)
       chat.append(
         el("div", "by", kind, date(at)),
@@ -383,16 +407,7 @@ function render() {
     if (r.revision) node.append(row("Revision", r.revision));
   }
   related(node, a, r);
-  node.append(
-    button(
-      "primary ask",
-      () => {
-        panel = "Conversation";
-        render();
-      },
-      "Open conversation",
-    ),
-  );
+  node.append(button("primary ask", () => openPanel("Conversation"), "Open conversation"));
 }
 async function api(message) {
   const response = await fetch("/api/action", {
@@ -413,6 +428,10 @@ async function load() {
     const detail = await api({ ...target, op: "detail" });
     if (run !== epoch) return;
     current = detail;
+    if (conversationRef && conversationRef !== current.ref) {
+      panel = "Details";
+      notice("This record changed. Review the latest evidence before reopening the conversation.");
+    }
     render();
   } catch (err) {
     if (run === epoch) notice(err.message);
@@ -422,6 +441,7 @@ function choose(queue, group = "assignment", id = queue) {
   if (target.queue !== queue) $("search").value = "";
   target = { queue, group, id };
   panel = "Details";
+  conversationRef = null;
   $("question").value = "";
   $("panel").scrollTop = 0;
   dashboard();
@@ -430,11 +450,14 @@ function choose(queue, group = "assignment", id = queue) {
     $(group === "assignment" ? "browse" : "panel").scrollIntoView();
 }
 async function refresh() {
+  const selection = target;
   $("refresh").disabled = true;
   try {
     const response = await fetch("/api/work");
     if (!response.ok) throw new Error();
-    work = await response.json();
+    const updated = await response.json();
+    if (selection !== target) return;
+    work = updated;
     const first = Object.keys(work)[0];
     if (!target || !Object.hasOwn(work, target.queue))
       target = { queue: first, group: "assignment", id: first };
@@ -456,6 +479,7 @@ async function refresh() {
 }
 async function act(op, text) {
   if (sending || !current) return;
+  if (op === "ask" && (panel !== "Conversation" || conversationRef !== current.ref)) return;
   const selection = target;
   sending = true;
   notice(op === "ask" ? "Waiting for a reply…" : "Saving decision…");
@@ -463,7 +487,8 @@ async function act(op, text) {
   $("question").disabled = true;
   try {
     await api({ ...selection, op, text, ref: current.ref });
-    if (selection === target && op === "ask") $("question").value = "";
+    if (selection !== target) return;
+    if (op === "ask") $("question").value = "";
     sending = false;
     await refresh();
   } catch (err) {

@@ -56,6 +56,8 @@ def fixture(queue):
         sessions=[
             dict(
                 id="session-1",
+                run_id="check-1",
+                revision="r1",
                 status="succeeded",
                 item_id="42",
                 role="Analysis",
@@ -75,6 +77,34 @@ def fixture(queue):
             )
         ],
     )
+    if queue == "issues":
+        data["calls"] += 1
+        error = dict(reason="The model request timed out.", next="Retry with a smaller prompt.")
+        data["runs"].insert(
+            0,
+            dict(
+                id="check-0",
+                status="failed",
+                summary="Model request failed.",
+                started_at=stamp(15),
+                finished_at=stamp(12),
+                error=error,
+            ),
+        )
+        data["sessions"].insert(
+            0,
+            dict(
+                id="session-0",
+                error=error,
+                run_id="check-0",
+                revision="r1",
+                status="failed",
+                item_id="42",
+                role="Analysis",
+                started_at=stamp(15),
+                finished_at=stamp(12),
+            ),
+        )
     if queue == "reviews":
         data.update(
             agent="Change review",
@@ -89,7 +119,13 @@ def fixture(queue):
                     head="a123bcd",
                     draft=False,
                     reviews=[
-                        dict(author="Reviewer", state="COMMENTED", body="Please add a single-row case.")
+                        dict(
+                            author="Reviewer",
+                            state="COMMENTED",
+                            body="Please add a single-row case.",
+                            commit_id="a123bcd",
+                            head_status="current",
+                        )
                     ],
                     files=[
                         dict(
@@ -104,7 +140,7 @@ def fixture(queue):
                 )
             ],
         )
-        data["sessions"][0].update(role="Review", item_id="119")
+        data["sessions"][0].update(role="Review", item_id="119", revision="r3")
         data["drafts"][0].update(
             item_id="119",
             revision="r3",

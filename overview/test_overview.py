@@ -55,6 +55,75 @@ class WorkerTests(unittest.TestCase):
         self.assertNotIn("error", assignment)
         self.assertEqual(assignment["record"]["error"], self.data["error"])
 
+    @patch("worker.subprocess.run")
+    def test_item_change_blocks_old_question_before_reservation_or_provider(self, run):
+        self.data.update(demo=False)
+        self.save()
+        budget = Mock()
+        budget.used.return_value = 1
+        worker = Worker("issues", self.state, budget=budget)
+        item = dict(group="items", id="42")
+        ref = worker.handle(dict(op="detail", **item))["ref"]
+        original = self.data["items"][0].copy()
+        for change in (dict(revision="r2"), dict(body="New unseen evidence")):
+            self.data["items"][0] = dict(original, **change)
+            self.save()
+            with self.assertRaisesRegex(Refused, "changed"):
+                worker.handle(dict(op="ask", ref=ref, text="What happened?", **item))
+        budget.reserve.assert_not_called()
+        run.assert_not_called()
+
+    @patch("worker.subprocess.run")
+    def test_new_revision_never_displays_or_sends_previous_thread(self, run):
+        run.return_value = subprocess.CompletedProcess([], 0, "Private answer")
+        self.data.update(demo=False)
+        self.save()
+        budget = Mock()
+        budget.used.return_value = 1
+        worker = Worker("issues", self.state, budget=budget)
+        item = dict(group="items", id="42")
+        ref = worker.handle(dict(op="detail", **item))["ref"]
+        worker.handle(dict(op="ask", ref=ref, text="Earlier question", **item))
+        self.assertEqual(len(worker.handle(dict(op="detail", **item))["history"]), 2)
+        self.data["items"][0].update(revision="r2")
+        self.save()
+        latest = worker.handle(dict(op="detail", **item))
+        self.assertNotEqual(ref, latest["ref"])
+        self.assertEqual(latest["history"], [])
+        worker.handle(dict(op="ask", ref=latest["ref"], text="Current question", **item))
+        prompt = run.call_args.kwargs["input"]
+        self.assertIn("Current question", prompt)
+        self.assertNotIn("Earlier question", prompt)
+        self.assertNotIn("Private answer", prompt)
+
+    def test_missing_budget_keeps_diagnostics_without_enabling_a_call(self):
+        self.data.update(
+            demo=False,
+            status="failed",
+            calls=None,
+            error={"reason": "Invalid budget", "next": "Check permissions."},
+        )
+        self.save()
+        budget = Mock()
+        worker = Worker("issues", self.state, budget=budget)
+        summary = worker.handle(dict(op="summary"))
+        self.assertIsNone(summary["calls"])
+        self.assertEqual(summary["chat"], "disabled")
+        self.assertEqual(summary["error"], self.data["error"])
+        self.assertFalse(summary["reviewable"])
+        with self.assertRaises(Refused):
+            worker.handle(dict(op="ask", ref=self.ref, text="Any progress?", **self.draft))
+        budget.reserve.assert_not_called()
+
+    def test_session_links_survive_projection_including_failed_attempts(self):
+        summary = self.worker.handle(dict(op="summary"))
+        for session in summary["sessions"]:
+            check = self.worker.handle(dict(op="detail", group="runs", id=session["run_id"]))["record"]
+            self.assertEqual(session["status"], check["status"])
+            if session["status"] == "failed":
+                self.assertEqual(session["error"], check["error"])
+        self.assertEqual({s["status"] for s in summary["sessions"]}, {"succeeded", "failed"})
+
     def test_verified_before_acceptance_and_one_final_decision(self):
         before = self.path.read_bytes()
         with self.assertRaises(Refused):
