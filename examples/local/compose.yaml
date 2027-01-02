@@ -1,0 +1,22 @@
+name: daily-praxis-example
+services:
+  scheduler:
+    image: daily-praxis:local
+    pull_policy: never
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:mode=1777
+    environment:
+      # Change TZ to the IANA zone your schedules use.
+      TZ: "${TZ:-America/Los_Angeles}"
+      HOME: /tmp
+      DAGU_HOME: /tmp/dagu
+      DAGU_AUTH_MODE: builtin
+      DAGU_DAGS_DIR: /work/dags
+    volumes:
+      - ./dags/example.yaml:/work/dags/example.yaml:ro
+      - ./roles/example.md:/work/roles/example.md:ro
+    command: ["dagu", "start", "dags/example.yaml"]

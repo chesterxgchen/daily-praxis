@@ -4,10 +4,20 @@ set -euo pipefail
 [[ $# -eq 0 ]] || { echo "Usage: $0" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 "$here/../../install/install-dagu.sh" --check
-bin="$HOME/.local/bin/dagu"
+example=(docker compose -f "$here/../../examples/local/compose.yaml"
+  run --rm -T --user "$(id -u):$(id -g)" scheduler)
+TZ="" "${example[@]}" bash -ec '[[ ${TZ:-} == America/Los_Angeles ]]'
+echo "PASS example defaults to Pacific time."
+
+# Phoenix is UTC-7 year-round. The slot below would be 15 hours old in UTC,
+# outside the catch-up window, so a scheduler ignoring TZ will fail this check.
+TZ=America/Phoenix "${example[@]}" bash -s <<'CONTAINER'
+set -euo pipefail
+[[ ${TZ:-} == America/Phoenix ]] || { echo "Compose did not pass TZ to the scheduler." >&2; exit 1; }
+bin=/usr/local/bin/dagu
 
 umask 077
-work=$(mktemp -d /private/tmp/daily-praxis-dagu.XXXXXXXX)
+work=$(mktemp -d "${TMPDIR:-/tmp}/daily-praxis-dagu.XXXXXXXX")
 pid=
 stop_scheduler() {
   if [[ -n "$pid" ]]; then
@@ -26,10 +36,9 @@ trap 'exit 1' HUP INT TERM
 cd "$work"
 mkdir -p home/.dagu/dags tmp
 # A fresh environment isolates credentials, contexts and Dagu path overrides.
-dagu=(/usr/bin/env -i HOME="$work/home" DAGU_HOME="$work/home/.dagu" TMPDIR="$work/tmp" PATH=/usr/bin:/bin "$bin")
+dagu=(/usr/bin/env -i TZ="$TZ" HOME="$work/home" DAGU_HOME="$work/home/.dagu" TMPDIR="$work/tmp" PATH=/usr/local/bin:/usr/bin:/bin "$bin")
 cat > home/.dagu/config.yaml <<'YAML'
 host: "127.0.0.1"
-tz: UTC
 check_updates: false
 auth:
   mode: builtin
@@ -37,8 +46,15 @@ scheduler:
   port: 0
 YAML
 
-# One UTC slot eight hours ago, outside the release's generated six-hour default.
-slot=$(/bin/date -u -v-8H '+%M %H * * *')
+# One local slot eight hours ago, outside the release's generated six-hour default.
+slot=$(python3 - <<'PYTHON'
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+local_time = datetime.now(ZoneInfo("America/Phoenix"))
+print((local_time - timedelta(hours=8)).strftime("%M %H * * *"))
+PYTHON
+)
 cat > home/.dagu/dags/marker.yaml <<YAML
 schedule: "$slot"
 catchup_window: 12h
@@ -53,7 +69,7 @@ YAML
 pid=$!
 # The marker can appear before the run has been committed to history.
 run_status() {
-  "${dagu[@]}" history "$1" --format json | /usr/bin/plutil -extract 0.status raw -o - -
+  "${dagu[@]}" history "$1" --format json | python3 -c 'import json, sys; rows = json.load(sys.stdin); print(rows[0]["status"] if rows else "")'
 }
 status=
 for ((i=0; i<30; i++)); do
@@ -69,7 +85,7 @@ if [[ "$status" != succeeded ]]; then
   tail -20 scheduler.log >&2
   exit 1
 fi
-echo "PASS scheduler caught up one missed slot and recorded success."
+echo "PASS scheduler caught up one missed local slot and recorded success."
 
 cat > home/.dagu/dags/failure.yaml <<'YAML'
 steps:
@@ -85,3 +101,4 @@ if [[ $(run_status failure) != failed ]]; then
   exit 1
 fi
 echo "PASS failed step returned an error and recorded failure."
+CONTAINER

@@ -4,7 +4,10 @@ node_modules/
 .env.*
 !.env.example
 
-# Local data belongs outside this checkout.
+# Private workflows, credentials and machine-specific settings.
+/local/
+
+# Keep vaults and memory databases out of Git.
 .obsidian/
 .claude-mem/
 /Knowledge/

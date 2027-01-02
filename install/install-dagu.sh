@@ -1,55 +1,25 @@
 #!/bin/bash
-# Install the standalone Dagu CLI. Leave user workflows and services alone.
+# Build the same Linux scheduler image on every host. Never start a live schedule.
 set -euo pipefail
-fail() { echo "$*" >&2; exit 1; }
+here=$(cd "$(dirname "$0")" && pwd -P)
+source "$here/common.sh"
 [[ $# -eq 0 || ( $# -eq 1 && $1 == --check ) ]] || fail "Usage: $0 [--check]"
-[[ $(uname -s) == Darwin && $(uname -m) == arm64 && $EUID != 0 ]] ||
-  fail "Run as the Mac user in an Apple Silicon shell."
-
-version=2.32.2
-archive_sha=647c326b5e627e9a459cb6ba076c19a1c17cf71b2c60803d4d47aa1476901eb8
-binary_sha=944ba7afd2cc276cdda1bcd9905ee6d51c45ce8ee08383e2fc354df224325a69
-url="https://github.com/dagucloud/dagu/releases/download/v$version/dagu_${version}_darwin_arm64.tar.gz"
-bindir="$HOME/.local/bin"
-target="$bindir/dagu"
-
-check_digest() {
-  local result
-  result=$(/usr/bin/shasum -a 256 "$1")
-  [[ ${result%% *} == "$2" ]] || fail "SHA-256 mismatch for $1. Expected Dagu $version."
-}
-
-verify_cli() (
-  [[ -f "$1" && ! -L "$1" && -x "$1" ]] || fail "Expected an executable file at $1"
-  check_digest "$1" "$binary_sha"
-  /usr/bin/codesign --verify --strict "$1"
-  # Do not load project or personal Dagu settings during verification.
-  cd /
-  [[ $(/usr/bin/env -i HOME=/var/empty PATH=/usr/bin:/bin "$1" version) == "$version" ]] ||
-    fail "Unexpected Dagu version."
-)
-
-[[ ! -L "$bindir" && ! -L "$target" ]] || fail "Refusing a symlink at the install destination."
-if [[ -e "$target" ]]; then
-  verify_cli "$target"
-else
-  [[ $# -eq 0 ]] || fail "Dagu is missing. Run install/install-dagu.sh first."
-  umask 077
-  mkdir -p "$bindir"
-  work=$(mktemp -d "$bindir/.dagu-install.XXXXXXXX")
-  trap 'rm -rf -- "${work:?}"' EXIT
-  /usr/bin/curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 300 \
-    "$url" -o "$work/release.tar.gz"
-  check_digest "$work/release.tar.gz" "$archive_sha"
-  /usr/bin/tar -xzf "$work/release.tar.gz" -C "$work" dagu
-  verify_cli "$work/dagu"
-  # The staging directory is on the same volume. Never overwrite another install.
-  [[ ! -e "$target" && ! -L "$target" ]] || fail "Destination appeared during installation."
-  /bin/mv -n "$work/dagu" "$target"
-  [[ ! -e "$work/dagu" ]] || fail "Could not install $target"
+command -v docker >/dev/null || fail "Install the Docker CLI with Compose v2."
+docker compose version >/dev/null 2>&1 || fail "Install Docker Compose v2."
+docker info >/dev/null 2>&1 || fail "Cannot reach the Docker engine. Check that it is running and accessible."
+image=daily-praxis:local
+if [[ $# -eq 0 ]]; then
+  docker build -t "$image" "$here/../container"
 fi
-echo "Dagu $version · $target"
-if [[ $(command -v dagu || true) != "$target" ]]; then
-  echo 'Use "$HOME/.local/bin/dagu" explicitly or put "$HOME/.local/bin" first on PATH.'
-fi
-echo "No service or workflow started by this installer."
+docker run --rm --pull=never --network none --read-only --tmpfs /tmp:mode=1777 \
+  --tmpfs /home/praxis:uid=1000,gid=1000,mode=0700 "$image" \
+  bash -ec '
+    [[ $(id -u) != 0 ]]
+    [[ $(dagu version) == 2.32.2 ]]
+    version=$(codex --version)
+    [[ $version == "codex-cli 0.180.0" ]]
+    gh --version | head -1
+    python3 --version
+    echo "Dagu $(dagu version) · $version"
+  '
+echo "Checked scheduler image · $image"
