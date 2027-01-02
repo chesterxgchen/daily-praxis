@@ -1,0 +1,19 @@
+{
+  "source": "fixture",
+  "queue": "demo",
+  "items": [
+    {
+      "id": "42",
+      "title": "Preview clips long file names",
+      "revision": "v1",
+      "url": "https://example.org/issues/42",
+      "author": "demo-reporter",
+      "owner": "",
+      "status": "Open",
+      "body": "A long name disappears after the first line.",
+      "comments": [
+        {"author": "demo-reader", "body": "I reproduced this on a small screen.", "url": "https://example.org/issues/42#comment-1"}
+      ]
+    }
+  ]
+}

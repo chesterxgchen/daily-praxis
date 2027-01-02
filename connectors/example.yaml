@@ -1,0 +1,5 @@
+# Manual run with a synthetic source and no network.
+timeout_sec: 15
+steps:
+  - id: snapshot
+    run: python3 /connectors/fetch.py --config /connectors/fixture.json --output /exchange/source.json
