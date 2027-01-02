@@ -16,7 +16,7 @@ PRAXIS_GID=$(id -g)
 PRAXIS_AGENT=unused
 compose=(docker compose -p "daily-praxis-agent-$name" -f compose.yaml -f compose.agent.yaml)
 case "$1" in
-  stop) exec "${compose[@]}" stop scheduler ;;
+  stop) exec "${compose[@]}" stop scheduler credentials ;;
   status)
     "${compose[@]}" ps --all
     if [[ -n $("${compose[@]}" ps --status running --quiet scheduler) ]]; then
@@ -30,21 +30,100 @@ case "$PRAXIS_AGENT" in
   codex|claude) ;;
   *) echo "Write codex or claude to the client file." >&2; exit 1 ;;
 esac
-key="secrets/$PRAXIS_AGENT.key"
-if [[ $EUID == 0 || -L secrets || -L $key || ! -f $key || -L state ]]; then
-  echo "Run as a regular user with a private $key and no symlinks in secrets or state." >&2
+# Private, literal lines only. Never source shell code or inherit a login token.
+export PRAXIS_SOURCE_DIR PRAXIS_FILENAME PRAXIS_KIND PRAXIS_ACCOUNT
+source_file="$PWD/secrets/$PRAXIS_AGENT.key"
+PRAXIS_KIND="$PRAXIS_AGENT-key"
+PRAXIS_ACCOUNT=
+invalid() {
+  echo "Check secrets/credential for a matching type, absolute path and (for codex-login) account ID." >&2
+  exit 1
+}
+if [[ $EUID == 0 || -L secrets || -L secrets/credential || -L state || -L dags || -L roles ]]; then
+  echo "Run as a regular user with real secrets, state, dags and roles directories." >&2
+  exit 1
+fi
+if [[ -e secrets/credential ]]; then
+  [[ -f secrets/credential ]] || invalid
+  settings=()
+  while IFS= read -r line || [[ -n $line ]]; do
+    settings+=("$line")
+  done <secrets/credential
+  case "$PRAXIS_AGENT:${settings[0]:-}:${#settings[@]}" in
+    codex:codex-login:3)
+      PRAXIS_ACCOUNT=${settings[2]}
+      [[ $PRAXIS_ACCOUNT =~ ^[a-zA-Z0-9_-]+$ ]] || invalid ;;
+    codex:codex-key:2|claude:claude-key:2|claude:claude-login:2|claude:claude-oauth:2|claude:claude-bearer:2) ;;
+    *) invalid ;;
+  esac
+  PRAXIS_KIND=${settings[0]}
+  source_file=${settings[1]}
+fi
+if [[ $source_file != /* || ! -f $source_file || -L $source_file ]]; then
+  echo "Select an existing private credential file without a symlink." >&2
   exit 1
 fi
 mkdir -p state
-run=("${compose[@]}" run --rm -T --no-deps scheduler)
+
+# Resolve directory aliases before Compose sees the path. Compare device and
+# inode at every level so case variants also match on a case-insensitive host.
+PRAXIS_FILENAME=${source_file##*/}
+PRAXIS_SOURCE_DIR=$(CDPATH= cd -P -- "${source_file%/*}" && pwd -P) || invalid
+[[ $PRAXIS_SOURCE_DIR/$PRAXIS_FILENAME -ef $source_file ]] || invalid
+ancestor=$PRAXIS_SOURCE_DIR
+while [[ -n $ancestor ]]; do
+  if [[ $ancestor -ef state || $ancestor -ef roles || $ancestor -ef dags ]]; then
+    echo "Keep credentials outside the worker's state, roles and dags directories." >&2
+    exit 1
+  fi
+  ancestor=${ancestor%/*}
+done
+
+# Only the offline reader sees this directory. Never mount a CLI home.
+private_dir_required() {
+  echo "Use secrets/ or a dedicated private directory containing only the credential." >&2
+  exit 1
+}
+for home in / "$PWD" "$HOME" "$HOME/.codex" "$HOME/.claude" "${CODEX_HOME:-}" "${CLAUDE_CONFIG_DIR:-}"; do
+  if [[ $PRAXIS_SOURCE_DIR -ef $home ]]; then private_dir_required; fi
+done
+if [[ ! $PRAXIS_SOURCE_DIR -ef secrets ]]; then
+  shopt -s dotglob nullglob
+  for entry in "$PRAXIS_SOURCE_DIR"/*; do
+    [[ ! -L $entry && $entry -ef $source_file ]] || private_dir_required
+  done
+  shopt -u dotglob nullglob
+fi
+
+# A one-off check or prompt must not change the running agent's reader or schedules.
+project="daily-praxis-probe-$name-$$"
+probe=(docker compose -p "$project" -f compose.yaml -f compose.agent.yaml)
+cleanup_probe() {
+  # SIGTERM can reach only the launcher, leaving the one-off worker running.
+  # Remove it in this request's project and retry if the volume is still in use.
+  local attempt volumes
+  trap '' INT TERM
+  for attempt in 1 2 3 4 5; do
+    if "${probe[@]}" down --remove-orphans -v --timeout 3 >&2; then
+      volumes=$(docker volume ls -q --filter "label=com.docker.compose.project=$project") || return 1
+      [[ -n $volumes ]] || return 0
+    fi
+    if [[ $attempt != 5 ]]; then sleep 1; fi
+  done
+  echo "Could not remove the temporary volume for $project." >&2
+  return 1
+}
+trap cleanup_probe EXIT
+"${probe[@]}" up -d credentials >&2
+run=("${probe[@]}" run --rm -T --no-deps scheduler)
 case "$1" in
-  ask) shift; exec "${run[@]}" praxis-agent "$@" ;;
+  ask) shift; "${run[@]}" praxis-agent "$@" ;;
   check|start)
     "${run[@]}" bash -ec '
       praxis-agent --check
       dagu validate dags/
     '
     if [[ $1 == start ]]; then
-      exec "${compose[@]}" up -d --wait scheduler
+      "${compose[@]}" up -d --wait scheduler
     fi ;;
 esac

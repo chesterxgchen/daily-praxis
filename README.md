@@ -87,7 +87,7 @@ To try Dagu without installing either agent, build the shared scheduler image an
 ./tests/synthetic/check-dagu.sh
 ```
 
-**One client per agent.** The [Dockerfile](container/Dockerfile) adds Codex or Claude Code to the same scheduler base. Each agent runs in its own container, with its own workflows, key and history under `local/`. Several agents can use the same image. See the [agent setup guide](docs/agent-containers.md) for a two-agent example.
+**One client per agent.** The [Dockerfile](container/Dockerfile) adds Codex or Claude Code to the same scheduler base. Each agent keeps its workflows and history under `local/`. An offline reader supplies the current credential before each CLI launch. Several agents can use the same image. See the [agent setup guide](docs/agent-containers.md) for a two-agent example.
 
 **Current scope** — You can maintain boards manually or with an agent you invoke. The installers start no services or agents and create no schedules. Live capture, automatic notes and team sharing remain off.
 

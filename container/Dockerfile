@@ -23,6 +23,7 @@ RUN set -eu; \
     tar -xzOf package.tgz dagu > dagu
 
 FROM base AS scheduler
+COPY --chmod=0644 praxis_credentials.py /usr/local/bin/
 COPY --from=dagu-download --chmod=0755 /home/praxis/dagu /usr/local/bin/
 WORKDIR /work
 RUN dagu version && gh --version

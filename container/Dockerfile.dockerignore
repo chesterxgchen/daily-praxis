@@ -1,3 +1,4 @@
-# Only the reusable launcher may enter the build context.
+# Only the reusable launcher and credential reader may enter the build context.
 **
 !agent_plugins.py
+!praxis_credentials.py
