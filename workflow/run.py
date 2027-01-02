@@ -29,8 +29,8 @@ class Problem(Exception):
         self.error = {"reason": reason, "next": next_action}
 
 
-class AgentProblem(Problem):
-    """Only this item's model request failed. Other evidence can still be reviewed."""
+class ItemProblem(Problem):
+    """Only this item's draft failed. Other evidence can still be reviewed."""
 
 
 def now():
@@ -104,13 +104,24 @@ def invoke(prompt, demo, timeout):
             check=True,
         )
     except (OSError, UnicodeError, subprocess.CalledProcessError):
-        raise AgentProblem(
+        raise ItemProblem(
             "Agent request failed.", "Check the agent image, credentials, model access and timeout."
         ) from None
     text = result.stdout.strip()
     if not text or len(text) > MAX_ANSWER or len(json.dumps(text, ensure_ascii=False).encode()) > 48_000:
-        raise AgentProblem("Empty or oversized answer.", "Request a concise draft and retry.")
+        raise ItemProblem("Empty or oversized answer.", "Request a concise draft and retry.")
     return text
+
+
+def comment_time(comment):
+    # GitHub discussion and inline review comments arrive in separate lists.
+    try:
+        created = timestamp(comment["created_at"])
+        if created.tzinfo:
+            return created.timestamp()
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError, OSError):
+        pass
+    return float("-inf")
 
 
 def evidence_for(item):
@@ -131,10 +142,23 @@ def evidence_for(item):
     ordered = (*priority, *metadata, *discussion)
     packed = {"incomplete": True}
     remaining = MAX_EVIDENCE - len(encode(packed))
+    # Reserve space before packing the description or reviews. For equal or
+    # missing timestamps prefer later source entries. Never mutate the snapshot.
+    comments = item.get("comments")
+    reserve = 0
+    if isinstance(comments, list) and comments:
+        comments = sorted(reversed(comments), key=comment_time, reverse=True)
+        # A single 2,048-character excerpt can expand beyond 4 KiB in JSON.
+        newest = len(encode(comments[:1]))
+        reserve = min(16_384, max(4096, newest), len(encode(comments))) + len(',"comments":')
+        remaining -= reserve
     for key in ordered:
         if key not in item or key == "incomplete":
             continue
         value = item[key]
+        if key == "comments" and reserve:
+            remaining += reserve
+            value = comments
         space = remaining - len(encode(key)) - 2  # comma and colon
         if key == "files" and item.get("checks"):
             space -= min(4096, len(encode(item["checks"]))) + len(',"checks":')
@@ -156,7 +180,8 @@ def evidence_for(item):
                 continue
             value = value[:lo]
             size = len(encode(value))
-        packed[key] = value
+        # Present the retained discussion chronologically.
+        packed[key] = value[::-1] if key == "comments" and reserve else value
         remaining -= len(encode(key)) + 2 + size
     return encode(packed), True
 
@@ -197,6 +222,7 @@ class Worker:
         try:
             state = json.loads(self.path.read_bytes())
         except FileNotFoundError:
+            budget.initialize(args.state)
             state = dict(
                 schema=1,
                 demo=args.demo,
@@ -321,8 +347,9 @@ class Worker:
                 # Recheck only this item. Other items can change during a slow request.
                 latest = self.read()
                 if item not in latest["items"]:
-                    raise Problem(
-                        "Item changed while drafting. Result discarded.", "Retry with fresh evidence."
+                    raise ItemProblem(
+                        "Item changed while drafting. Result discarded.",
+                        "Check the new revision on the next poll.",
                     )
             except Problem as exc:
                 session.update(status="failed", finished_at=now(), error=exc.error)
@@ -386,7 +413,7 @@ class Worker:
                 if latest is None:
                     break
                 completed += 1
-            except AgentProblem as exc:
+            except ItemProblem as exc:
                 self.record_failure(key, item["revision"], exc.error)
                 self.run["error"] = exc.error
                 # Even a failed call may have raced a source update or outage.

@@ -59,7 +59,7 @@ Publish an entire UTF-8 JSON snapshot with an atomic rename. This example shows 
 ```
 
 - Use `github-issues`, `github-prs`, `jira` or `fixture`. Supply a unique string ID, title and revision per item. Change the revision whenever relevant evidence changes. Removed items lose their current draft. A reappearing item qualifies again.
-- Keep the file within 32 MiB and 500 items, with IDs up to 128 characters and revisions up to 256. The overview preserves details such as comments and file changes. Set `incomplete: true` on an item if evidence is partial. The prompt flags gaps and limits evidence to 48,000 characters. For large PRs, both passes prioritize files and checks ahead of the description, reviews and comments. The worker keeps complete list entries that fit. The snapshot still contains all the evidence the source supplied. Treat source text and model output as untrusted data.
+- Keep the file within 32 MiB and 500 items, with IDs up to 128 characters and revisions up to 256. The overview preserves details such as comments and file changes. Set `incomplete: true` on an item if evidence is partial. The prompt flags gaps and limits evidence to 48,000 characters. For large PRs, both passes prioritize files and checks and reserve space for recent discussion. The worker selects whole comments newest first across general and inline threads, then shows the selected comments in chronological order. Comments without timestamps use source order. The snapshot still contains all the evidence the source supplied. Treat source text and model output as untrusted data.
 - On failure, replace `items` with e.g. `"error": {"reason": "Access denied.", "next": "Check the source account."}`. Use safe, actionable messages. Exclude secrets and raw API diagnostics.
 
 ## Check results and recover
@@ -68,11 +68,14 @@ Publish an entire UTF-8 JSON snapshot with an atomic rename. This example shows 
 
 The worker skips concurrent polls for the same queue. A failed run exits nonzero. Review availability depends on what failed.
 
+- **An item changes during drafting.** The worker discards the result, records the failed session and continues with other items. The call still counts. Other current drafts remain reviewable. The new revision is eligible on the next check.
 - **One agent request fails.** The failed session identifies the item, revision and cause. The worker continues with other items within the check limit. Current drafts stay reviewable while the queue is waiting. The worker gives new changes priority and attempts each item at most once per check. After two failed attempts it pauses that revision. A new revision resets the count. To retry after fixing a provider problem, raise `--max-attempts` for one check. This applies to all pending items in the queue.
 - **The source or budget fails.** The workflow blocks all draft decisions. If the budget is unreadable at startup, the failed checkpoint preserves the previous evidence and reports the call count as unavailable. Restore the correct budget and run another check before reviewing drafts. Repairing the file alone does not unlock them.
 - **The worker is interrupted.** The next check marks the interrupted run and counts its unfinished session toward the retry limit. Waiting for the next check or for budget without a new failure exits successfully.
 
-`budget.py` reserves a call under a separate lock before each attempt. Interactive workers sharing this allowance must use the same `reserve(state_dir, limit)`, timezone and directory. Failed and interrupted calls count. An interrupted two-pass review restarts from the first pass. Keep `budget.json` and `overview.json` together when restoring state.
+A new queue starts with zero calls in `budget.json`. A missing file in an existing queue blocks calls, just like a corrupt file. Keep the entire private state directory together, including the lock files. Restore the correct date and count from trusted records and run a successful check. If you cannot establish today's usage, assume the daily allowance was spent.
+
+`budget.py` reserves a call under a separate lock before each attempt. Interactive workers sharing this allowance must use the same `reserve(state_dir, limit)`, timezone and directory. Failed and interrupted calls count. An interrupted two-pass review restarts from the first pass.
 
 ## Test
 

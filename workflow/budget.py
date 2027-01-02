@@ -21,11 +21,24 @@ def save(path: Path, value: dict):
             tmp.unlink(missing_ok=True)
 
 
-def _read(path, day):
+def initialize(state_dir: Path):
+    """Only the workflow creating a queue may start a zero balance."""
+    # An existing reservation lock is evidence of prior use even if someone
+    # moved both JSON files aside during recovery.
     try:
-        record = json.loads(path.read_bytes())
-    except FileNotFoundError:
-        return 0
+        lock_file = (state_dir / ".budget.lock").open("x")
+    except FileExistsError:
+        return
+    with lock_file as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        path = state_dir / "budget.json"
+        if not os.path.lexists(path) and not os.path.lexists(state_dir / "overview.json"):
+            save(path, {"day": date.today().isoformat(), "calls": 0})
+
+
+def _read(path, day):
+    # Missing data is a recovery error, including during interactive reservations.
+    record = json.loads(path.read_bytes())
     if (
         not isinstance(record, dict)
         or type(record.get("calls")) is not int
