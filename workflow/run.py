@@ -113,10 +113,10 @@ def invoke(prompt, demo, timeout):
     return text
 
 
-def comment_time(comment):
-    # GitHub discussion and inline review comments arrive in separate lists.
+def discussion_time(entry):
+    # The connector normalizes GitHub review submission times to created_at.
     try:
-        created = timestamp(comment["created_at"])
+        created = timestamp(entry.get("created_at") or entry.get("submitted_at"))
         if created.tzinfo:
             return created.timestamp()
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError, OSError):
@@ -142,23 +142,26 @@ def evidence_for(item):
     ordered = (*priority, *metadata, *discussion)
     packed = {"incomplete": True}
     remaining = MAX_EVIDENCE - len(encode(packed))
-    # Reserve space before packing the description or reviews. For equal or
-    # missing timestamps prefer later source entries. Never mutate the snapshot.
-    comments = item.get("comments")
-    reserve = 0
-    if isinstance(comments, list) and comments:
-        comments = sorted(reversed(comments), key=comment_time, reverse=True)
-        # A single 2,048-character excerpt can expand beyond 4 KiB in JSON.
-        newest = len(encode(comments[:1]))
-        reserve = min(16_384, max(4096, newest), len(encode(comments))) + len(',"comments":')
+    # Reserve room for each thread before the description can crowd it out.
+    recent = {}
+    for key, minimum in (("reviews", 2048), ("comments", 4096)):
+        entries = item.get(key)
+        if not isinstance(entries, list) or not entries:
+            continue
+        # Reverse a stable sort so ties and missing times favor later entries.
+        entries = sorted(entries, key=discussion_time)[::-1]
+        # Allow a whole latest entry even when JSON escaping expands its body.
+        newest = len(encode(entries[:1]))
+        reserve = min(16_384, max(minimum, newest), len(encode(entries))) + len(encode(key)) + 2
+        recent[key] = (entries, reserve)
         remaining -= reserve
     for key in ordered:
         if key not in item or key == "incomplete":
             continue
         value = item[key]
-        if key == "comments" and reserve:
+        if key in recent:
+            value, reserve = recent[key]
             remaining += reserve
-            value = comments
         space = remaining - len(encode(key)) - 2  # comma and colon
         if key == "files" and item.get("checks"):
             space -= min(4096, len(encode(item["checks"]))) + len(',"checks":')
@@ -181,7 +184,7 @@ def evidence_for(item):
             value = value[:lo]
             size = len(encode(value))
         # Present the retained discussion chronologically.
-        packed[key] = value[::-1] if key == "comments" and reserve else value
+        packed[key] = value[::-1] if key in recent else value
         remaining -= len(encode(key)) + 2 + size
     return encode(packed), True
 
