@@ -1,0 +1,14 @@
+{
+  "source": "fixture",
+  "queue": "issues",
+  "items": [
+    {
+      "id": "42",
+      "revision": "v1",
+      "title": "Export drops the last row",
+      "status": "Open",
+      "author": "Example reporter",
+      "body": "Exporting a three-row list produces only two rows."
+    }
+  ]
+}
