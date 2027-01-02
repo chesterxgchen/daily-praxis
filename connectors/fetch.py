@@ -141,9 +141,14 @@ def closed_pr(row):
     return row["state"] == "closed" or bool(row.get("merged") or row.get("merged_at"))
 
 
-def github(config, auth):
+def github_repository(config):
     repo = config["repository"]
     require(re.fullmatch(r"[A-Za-z0-9-]+/(?!\.{1,2}$)[A-Za-z0-9_.-]+", repo))
+    return repo
+
+
+def github(config, auth):
+    repo = github_repository(config)
     pulls = config["source"] == "github-prs"
     endpoint = "pulls" if pulls else "issues"
 
@@ -346,7 +351,7 @@ def plain(item, node):
     return text
 
 
-def jira(config, auth):
+def jira_project(config, auth):
     site = config["site"]
     project = config["project"]
     require(re.fullmatch(r"[a-z0-9][a-z0-9-]*\.atlassian\.net", site))
@@ -363,6 +368,12 @@ def jira(config, auth):
         raise Problem("Jira did not identify the account.", "Check the email, token and cloud ID.")
     if get(host, base + "project/" + project, auth).get("key") != project:
         raise Problem("Jira returned a different project.", "Check the project key and account permissions.")
+    return host, base
+
+
+def jira(config, auth):
+    site, project = config["site"], config["project"]
+    host, base = jira_project(config, auth)
     params = {
         "jql": f'project = "{project}" AND statusCategory != Done ORDER BY key ASC',
         "fields": "summary,description,reporter,assignee,updated,status,labels,comment,priority,fixVersions,components,issuetype",
@@ -439,6 +450,14 @@ def check_links(value):
             check_links(child)
 
 
+def authorization(source):
+    secret = credential("token")
+    if source == "jira":
+        encoded = base64.b64encode(f"{credential('email')}:{secret}".encode()).decode()
+        return "Basic " + encoded, [secret, encoded]
+    return "Bearer " + secret, [secret]
+
+
 def collect(config):
     source = config["source"]
     secrets = []
@@ -446,14 +465,8 @@ def collect(config):
         rows = config["items"]
         require(isinstance(rows, list))
     else:
-        secret = credential("token")
-        if source == "jira":
-            encoded = base64.b64encode(f"{credential('email')}:{secret}".encode()).decode()
-            secrets.append(encoded)
-            rows = jira(config, "Basic " + encoded)
-        else:
-            rows = github(config, "Bearer " + secret)
-        secrets.append(secret)
+        auth, secrets = authorization(source)
+        rows = jira(config, auth) if source == "jira" else github(config, auth)
 
     seen = set()
     items = []

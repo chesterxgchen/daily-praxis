@@ -219,8 +219,9 @@ def start():
 
 
 class Worker:
-    def __init__(self, args):
+    def __init__(self, args, *, final_check=None):
         self.args = args
+        self.final_check = final_check
         self.path = args.state / "overview.json"
         try:
             state = json.loads(self.path.read_bytes())
@@ -258,6 +259,9 @@ class Worker:
                     }
                     self.record_failure(record["item_id"], record["revision"], record["error"])
         self.run = start()
+        dagu_id = os.environ.get("DAG_RUN_ID", "")
+        if re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}", dagu_id):
+            self.run["dagu_id"] = dagu_id
         state["runs"].append(self.run)
         state.update(
             agent=args.agent, limit=args.limit, checked_at=now(), status="running", next="Checking source."
@@ -289,6 +293,21 @@ class Worker:
         budget.save(self.path, self.state)
 
     def finish(self, status, summary, action):
+        if self.final_check is not None and status in ("ok", "waiting"):
+            # Never publish completion between intake and a required local check.
+            self.state["next"] = self.run["summary"] = "Running final checks."
+            self.save()
+            try:
+                if self.final_check() is not True:
+                    raise Problem(
+                        "Final check did not confirm success.", "Inspect the configured check and retry."
+                    )
+            except Problem:
+                raise
+            except Exception:
+                raise Problem(
+                    "Final check failed.", "Inspect the configured check and rerun the workflow."
+                ) from None
         self.state.update(status=status, next=action)
         # An item failure fails this run without invalidating the entire queue.
         failed = "error" in self.run

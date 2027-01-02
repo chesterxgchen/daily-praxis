@@ -22,6 +22,7 @@ data = json.loads(Path("/tmp/state/overview.json").read_bytes())
 for run in data["runs"]:
     print("DEMO ·", run["summary"])
 assert data["demo"] and len(data["runs"]) == 3 and data["calls"] == 1
+assert len({run["dagu_id"] for run in data["runs"]}) == 3
 assert len(data["drafts"]) == 1 and data["drafts"][0]["revision"] == "revised"
 print("PASS · One draft for the changed item. No model or external service contacted.")
 PY

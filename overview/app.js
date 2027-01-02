@@ -309,6 +309,33 @@ function openPanel(name) {
   }
   render();
 }
+// Connection checks belong to the queue, even if the user switches assignments
+// before a reply arrives. Keep results in this tab and out of model context.
+const probes = new Map();
+function connectionCheck(q) {
+  const state = probes.get(q);
+  const action = button(
+    "ghost",
+    async () => {
+      if (probes.get(q)?.busy) return;
+      probes.set(q, { busy: true });
+      render();
+      try {
+        const result = await api({ queue: q, op: "probe" });
+        probes.set(q, { text: result.message, at: new Date() });
+      } catch (err) {
+        probes.set(q, { text: err.message, failed: true, at: new Date() });
+      }
+      if (target.queue === q && target.group === "assignment" && panel === "Details") render();
+    },
+    state?.busy ? "Checking connection…" : "Check connection now",
+  );
+  action.disabled = Boolean(state?.busy);
+  const box = el("div", "block", action);
+  box.setAttribute("role", "status");
+  if (state?.text) box.append(el("p", state.failed ? "diagnostic" : "", date(state.at) + " · " + state.text));
+  return box;
+}
 function render() {
   const { queue: q, group, id } = target,
     a = work[q],
@@ -318,7 +345,10 @@ function render() {
   node.replaceChildren();
   node.hidden = false;
   $("chat").hidden = true;
-  if (!current) return;
+  if (!current) {
+    if (group === "assignment" && a.can_probe) node.append(connectionCheck(q));
+    return;
+  }
   const { record: r, history } = current;
   for (const name of ["Details", "Drafts", "Conversation"]) {
     const label = name === "Drafts" ? name + " " + a.drafts.length : name;
@@ -394,6 +424,7 @@ function render() {
     if (!r.reviewable && !error)
       node.append(el("p", "", r.chat_error || "Waiting for a recent successful check before review."));
     if (a.runs.length) node.append(jump("runs", a.runs.at(-1).id, "Latest workflow check"));
+    if (a.can_probe) node.append(connectionCheck(q));
   } else if (group === "items") evidence(node, r);
   else if (group === "drafts") draftDetail(node, a, r);
   else {
@@ -406,6 +437,7 @@ function render() {
       el("div", "code", r.id),
     );
     if (r.revision) node.append(row("Revision", r.revision));
+    if (group === "runs" && r.dagu_id) node.append(row("Dagu run", r.dagu_id));
   }
   related(node, a, r);
   node.append(button("primary ask", () => openPanel("Conversation"), "Open conversation"));
@@ -450,14 +482,26 @@ function choose(queue, group = "assignment", id = queue) {
   if (matchMedia("(max-width: 860px)").matches)
     $(group === "assignment" ? "browse" : "panel").scrollIntoView();
 }
-async function refresh() {
+function idleAssignment() {
+  return (
+    document.visibilityState === "visible" &&
+    target?.group === "assignment" &&
+    panel === "Details" &&
+    !sending &&
+    !probes.get(target.queue)?.busy &&
+    !$("question").value &&
+    !$("detail").querySelector("details[open]") &&
+    !document.activeElement.matches("input, textarea, select")
+  );
+}
+async function refresh(background = false) {
   const selection = target;
   $("refresh").disabled = true;
   try {
     const response = await fetch("/api/work");
     if (!response.ok) throw new Error();
     const updated = await response.json();
-    if (selection !== target) return;
+    if (selection !== target || (background && !idleAssignment())) return;
     work = updated;
     const first = Object.keys(work)[0];
     if (!target || !Object.hasOwn(work, target.queue))
@@ -473,7 +517,8 @@ async function refresh() {
     await load();
   } catch {
     $("sync").textContent = "Offline";
-    notice("Cannot reach the local overview. Check the web container and refresh.");
+    if (!background || idleAssignment())
+      notice("Cannot reach the local overview. Check the web container and refresh.");
   } finally {
     $("refresh").disabled = false;
   }
@@ -499,7 +544,10 @@ async function act(op, text) {
     $("send").disabled = $("question").disabled = work[target.queue].chat === "disabled";
   }
 }
-$("refresh").onclick = refresh;
+$("refresh").onclick = () => refresh();
+setInterval(() => {
+  if (!$("refresh").disabled && idleAssignment()) refresh(true);
+}, 60000);
 $("owner").onchange = $("kind").onchange = () => {
   limit = 10;
   activity();

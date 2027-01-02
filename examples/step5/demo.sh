@@ -49,6 +49,11 @@ echo "Expect a missing revision error during the next check."
 if fetch invalid; then echo "Invalid fixture accepted" >&2; exit 1; fi
 if check_work; then echo "Failed poll reported success" >&2; exit 1; fi
 verify failed
+# A manual connection check never clears a failed workflow or advances its checkpoint.
+curl --noproxy '*' -fsS "$url/api/action" -H "Origin: $url" -H "X-Praxis: local" \
+  -H 'Content-Type: application/json' -d '{"queue":"issues","op":"probe"}' | \
+  grep -q 'Fixture validated locally'
+verify failed
 fetch changed
 check_work
 verify ok

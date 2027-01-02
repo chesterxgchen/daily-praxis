@@ -5,6 +5,7 @@ from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 from tempfile import TemporaryDirectory
 import threading
@@ -54,6 +55,19 @@ class WorkerTests(unittest.TestCase):
         assignment = self.worker.handle(dict(op="detail", group="assignment", id="issues"))
         self.assertNotIn("error", assignment)
         self.assertEqual(assignment["record"]["error"], self.data["error"])
+
+    def test_journal_connection_is_closed_after_commit_and_rollback(self):
+        with self.worker.transaction() as db:
+            db.execute("INSERT INTO events VALUES ('x','owner','saved','t')")
+        with self.assertRaises(sqlite3.ProgrammingError):
+            db.execute("SELECT 1")
+        with self.assertRaises(RuntimeError), self.worker.transaction() as db:
+            db.execute("INSERT INTO events VALUES ('x','owner','discarded','t')")
+            raise RuntimeError
+        with self.assertRaises(sqlite3.ProgrammingError):
+            db.execute("SELECT 1")
+        with self.worker.transaction() as db:
+            self.assertEqual(db.execute("SELECT text FROM events").fetchall(), [("saved",)])
 
     @patch("worker.subprocess.run")
     def test_item_change_blocks_old_question_before_reservation_or_provider(self, run):
@@ -276,6 +290,24 @@ class BoundaryTests(unittest.TestCase):
         self.assertEqual(page.status, 200)
         self.assertEqual(page.getheader("Cache-Control"), "no-store")
         self.assertIn("frame-ancestors 'none'", page.getheader("Content-Security-Policy"))
+
+    @patch("server.request")
+    def test_connection_check_is_explicit_local_and_fixed(self, request):
+        with TemporaryDirectory() as tmp, patch.object(server, "PROBES", Path(tmp)):
+            msg = dict(queue="issues", op="probe")
+            self.assertEqual(self.call(payload=msg).status, 400)
+            (Path(tmp) / "issues").mkdir()
+            self.assertEqual(self.call(payload=msg, Origin="https://example.org").status, 403)
+            self.assertEqual(self.call(payload=dict(msg, url="https://example.org")).status, 400)
+            self.assertEqual(self.call(payload=dict(msg, queue="../other")).status, 400)
+            request.assert_not_called()
+            request.return_value = {}
+            self.assertEqual(self.call("/api/work").status, 200)
+            request.assert_called_once_with("issues", {"op": "summary"})
+            request.reset_mock()
+            request.return_value = {"message": "Connected."}
+            self.assertEqual(self.call(payload=msg).status, 200)
+            request.assert_called_once_with("issues", {"op": "probe"})
 
     @patch("server.request")
     def test_only_configured_queues_and_local_operations(self, request):

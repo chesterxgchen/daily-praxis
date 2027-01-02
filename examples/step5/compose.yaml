@@ -14,6 +14,27 @@ services:
       - .:/config:ro
       - exchange:/var/lib/praxis
     entrypoint: ["python3", "-B", "/connectors/fetch.py", "--output", "/var/lib/praxis/source.json", "--config"]
+  probe:
+    <<: *base
+    network_mode: none
+    volumes:
+      - ../../connectors:/connectors:ro
+      - .:/config:ro
+      - probe:/var/lib/praxis
+    command:
+      - python3
+      - -B
+      - /connectors/probe.py
+      - --queue
+      - issues
+      - --config
+      - /config/changed.json
+      - --socket
+      - /var/lib/praxis/probe.sock
+    healthcheck:
+      test: ["CMD", "test", "-S", "/var/lib/praxis/probe.sock"]
+      interval: 1s
+      retries: 15
   workflow:
     <<: *base
     network_mode: none
@@ -55,10 +76,12 @@ services:
     <<: *base
     depends_on:
       worker: {condition: service_healthy}
+      probe: {condition: service_healthy}
     ports: ["127.0.0.1:${OVERVIEW_PORT:-18765}:8080"]
     volumes:
       - ../../overview:/app:ro
       - channel:/channels/issues:ro
+      - probe:/probes/issues:ro
     command: ["python3", "-B", "/app/server.py", "--queues", "issues", "--port", "${OVERVIEW_PORT:-18765}"]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "-H", "Host: 127.0.0.1:${OVERVIEW_PORT:-18765}", "http://127.0.0.1:8080/"]
@@ -68,3 +91,4 @@ volumes:
   exchange:
   data:
   channel:
+  probe:

@@ -1,14 +1,17 @@
 """Synthetic process-level checks. Never use a real model, account or deployment."""
 
+from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 import fcntl
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock, patch
 
 import budget
 import run
@@ -116,6 +119,60 @@ class Workflow(unittest.TestCase):
         self.assertNotIn("error", restored)
         self.assertTrue(restored["drafts"][0]["current"])
         self.assertEqual(restored["calls"], 1)
+
+    def test_final_check_keeps_one_run_open_and_recovers_without_redrafting(self):
+        args = Namespace(
+            state=self.folder,
+            source=self.source,
+            queue="example",
+            agent="reviewer",
+            role=HERE / "role.md",
+            limit=8,
+            max_age=60,
+            max_attempts=2,
+            max_items=1,
+            two_pass=False,
+            demo=False,
+            timeout=10,
+        )
+        verify = Mock(return_value=True)
+        self.assertEqual(run.Worker(args, final_check=verify).check(), 0)
+        verify.assert_not_called()  # Baseline
+        self.publish(ITEM)
+        pending = []
+
+        def reject():
+            pending.append(self.read())
+            raise run.Problem("Verification incomplete.", "Refresh the evidence.")
+
+        with patch.dict(os.environ, DAG_RUN_ID="scheduled-12"), patch.object(
+            run, "invoke", return_value="Draft"
+        ) as model:
+            self.assertEqual(run.Worker(args, final_check=reject).check(), 1)
+            failed = self.read()
+            self.assertEqual(pending[0]["status"], "running")
+            before, after = pending[0]["runs"][-1], failed["runs"][-1]
+            self.assertEqual(before["status"], "running")
+            self.assertIsNone(before["finished_at"])
+            self.assertEqual(before["id"], after["id"])
+            self.assertEqual(after["dagu_id"], "scheduled-12")
+            self.assertEqual(after["status"], "failed")
+            self.assertEqual(failed["error"]["next"], "Refresh the evidence.")
+            self.assertFalse(failed["drafts"][0]["current"])
+            self.assertEqual(run.Worker(args, final_check=verify).check(), 0)
+            recovered = self.read()
+            self.assertTrue(recovered["drafts"][0]["current"])
+            self.assertEqual(recovered["calls"], 1)
+            model.assert_called_once()
+            verify.assert_called_once_with()
+
+            for check in (Mock(return_value=False), Mock(side_effect=ValueError("PRIVATE"))):
+                self.assertEqual(run.Worker(args, final_check=check).check(), 1)
+                self.assertEqual(self.read()["status"], "failed")
+                self.assertNotIn("PRIVATE", self.path.read_text())
+            self.source.unlink()
+            self.assertEqual(run.Worker(args, final_check=verify).check(), 1)
+            verify.assert_called_once_with()  # Source failures skip the final check.
 
     def test_invalid_inputs_leave_last_good_items_alone(self):
         self.publish(ITEM)

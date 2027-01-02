@@ -10,6 +10,7 @@ import socket
 from worker import MAX_SIZE, QUEUE
 
 WEB = Path(__file__).resolve().parent
+PROBES = Path("/probes")
 FILES = {
     "/": ("index.html", "text/html"),
     "/app.js": ("app.js", "text/javascript"),
@@ -18,14 +19,23 @@ FILES = {
 
 
 def request(q, msg):
+    probe = msg.get("op") == "probe"
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-            conn.settimeout(185 if msg.get("op") == "ask" else 12)
-            conn.connect(f"/channels/{q}/worker.sock")
-            conn.sendall(json.dumps(msg, ensure_ascii=False).encode() + b"\n")
+            if probe:
+                # Allow for three bounded reads (account, project and listing).
+                conn.settimeout(65)
+                conn.connect(str(PROBES / q / "probe.sock"))
+                conn.sendall(b"check\n")
+            else:
+                conn.settimeout(185 if msg.get("op") == "ask" else 12)
+                conn.connect(f"/channels/{q}/worker.sock")
+                conn.sendall(json.dumps(msg, ensure_ascii=False).encode() + b"\n")
             with conn.makefile("rb") as stream:
-                return json.loads(stream.readline(MAX_SIZE + 1024 * 1024))
+                return json.loads(stream.readline(4096 if probe else MAX_SIZE + 1024 * 1024))
     except (OSError, ValueError):
+        if probe:
+            return {"error": "Source check unavailable. Check the connector and its probe socket."}
         return {"error": "Worker unavailable."}
 
 
@@ -75,6 +85,8 @@ class Server(BaseHTTPRequestHandler):
             data = {"op": "summary"}
             with ThreadPoolExecutor(3) as pool:
                 rows = dict(zip(queues, pool.map(lambda q: request(q, data), queues)))
+            for queue in queues:
+                rows[queue]["can_probe"] = (PROBES / queue).is_dir()
             return self.send(200, rows)
         self.send(404, {})
 
@@ -95,10 +107,13 @@ class Server(BaseHTTPRequestHandler):
                 "ask",
                 "detail",
                 "decision",
+                "probe",
             ):
                 raise ValueError
             queue = data.pop("queue")
             if queue not in self.server.queues:
+                raise ValueError
+            if data["op"] == "probe" and (len(data) != 1 or not (PROBES / queue).is_dir()):
                 raise ValueError
             result = request(queue, data)
         except (KeyError, ValueError, TypeError):
