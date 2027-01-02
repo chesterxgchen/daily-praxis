@@ -10,9 +10,13 @@ These [checks](check-source.mjs) exercise selected functions from the pinned Cla
 | [Transcript and storage](check-source.mjs) | The observer prompt omitted a rejection in the middle of a long message. A separate synthetic reader located its UUID, block and offset. With the archive off, both speakers still generated SQLite segment rows. Turning off segments also disabled the observer check. Deleting the session cleared its segment rows. | The reader is a fixture exercise. The SQLite test uses the original table, chunking and triggers with a Node database adapter. It does not certify erasure of a real installation. |
 | Project filter | With the default empty exclusions the filter accepted the approved project, an unrelated sibling and an empty working directory. | The default filter cannot enforce permission to capture only a specific project or session. |
 
+## Test the installers
+
+Run `./tests/synthetic/check-install.sh` to check headless workspace setup and preservation of existing boards. Run `./tests/synthetic/check-skills.sh` to test the optional skill installer. Both use temporary home directories and run offline. The [Dagu scheduler check](../../install/README.md#test-scheduling-locally) runs in the local scheduler image with networking disabled.
+
 ## Reproduce the checks
 
-Start at the root of the Daily Praxis checkout. This run used macOS on Apple Silicon and Node 26.7.0 with built-in SQLite and TypeScript support. Run the source checks in a fresh extraction. No Claude-Mem installation, account or real session is needed. The curl command downloads public source code. The checks themselves use local files.
+Start at the root of the Daily Praxis checkout. Use Node.js with built-in SQLite and TypeScript support on macOS or Linux. The example uses Node 26.7.0. Run the source checks in a fresh extraction. No Claude-Mem installation, account or real session is needed. The curl command downloads public source code. The checks themselves use local files.
 
 ```bash
 set -eu
@@ -21,7 +25,12 @@ work=$(mktemp -d)
 rev=790093ff8449a213253d6579cb4063cf0d5ddfbf
 curl -fsSL "https://codeload.github.com/thedotmack/claude-mem/tar.gz/$rev" -o "$work/source.tar.gz"
 cd "$work"
-echo '20ecd41bb955f1c7793ae0f1e01fe2c0bb630834fcc90a405af4116e19946941  source.tar.gz' | shasum -a 256 -c -
+if command -v sha256sum >/dev/null; then
+  verify=(sha256sum)
+else
+  verify=(shasum -a 256)
+fi
+echo '20ecd41bb955f1c7793ae0f1e01fe2c0bb630834fcc90a405af4116e19946941  source.tar.gz' | "${verify[@]}" -c -
 tar -xzf source.tar.gz
 cd "claude-mem-$rev"
 node "$tests/check-source.mjs"

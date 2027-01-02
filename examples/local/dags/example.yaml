@@ -1,0 +1,6 @@
+# Manual demo only. Print the role without invoking an agent.
+working_dir: ..
+timeout_sec: 10
+steps:
+  - id: preview
+    run: cat roles/example.md

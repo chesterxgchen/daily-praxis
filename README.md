@@ -19,10 +19,11 @@ We chose the Chinese name **知行日新** by combining two ideas.
 
 | Location | Contents |
 | --- | --- |
-| This repository | Reusable setup scripts, documentation, a fictional [example board](examples/example-task.canvas) and [synthetic checks](tests/synthetic/README.md) |
+| Tracked files | Reusable setup scripts, documentation, a fictional [example board](examples/example-task.canvas) and [synthetic checks](tests/synthetic/README.md) |
+| `local/` | Private scripts, role instructions, schedules and settings. Git ignores this entire directory. See the [public example](examples/local/) for the layout. |
 | Knowledge Workspace at `~/Knowledge/Personal/` | Your private Obsidian vault with working boards, daily notes, decisions, evidence and lessons |
 | `~/.local/share/agent-workspace/` | The local Claude-Mem software bundle and its dependencies |
-| `~/.local/bin/dagu` | The standalone scheduler executable |
+| `daily-praxis:local` | The local Docker image with Dagu, Python, GitHub CLI and Codex |
 
 Keep the vault outside the checkout. The installer copies the example into the vault once if it’s missing. Edit that copy in Obsidian. The installer leaves your edits in place and never copies anything back into Git.
 
@@ -30,26 +31,39 @@ Keep the vault outside the checkout. The installer copies the example into the v
 
 ## Six practices
 
-Inspired by [Dewei Zhai’s account of working with agents](https://lnkd.in/p/gWwR-Adt), these practices guide the project.
+These practices draw on [Dewei Zhai’s account of working with agents](https://lnkd.in/p/gWwR-Adt). They guide the project as it develops.
 
-1. **Start with a board.** Map the question, evidence and options. Link decisions to their reasons.
-2. **Ask for a brief.** Get the evidence, a recommendation, the strongest alternative, uncertainty and the cost of waiting. Record your decision separately.
-3. **Give each conversation an owner.** One agent follows up with each colleague across threads and projects. Sending a message requires permission.
-4. **Check locally.** Run routine checks on a schedule and wake an agent only when a change calls for judgment.
-5. **See the work on one page.** Show each assignment, its agent, sessions, waiting state and next action.
-6. **Review together.** Pick one lesson each day and check whether it improves the next comparable task.
+1. **Have the agent open a board first.** For each new task, the agent maps the steps and the reasons behind them as it works. Put reusable findings on linked cards to build a knowledge graph. Have the agent turn recurring workflows into templates.
+2. **Teach the agent how to brief you.** Define what a progress report or request for guidance should cover and how to present it. Ask for evidence, a recommendation and what remains uncertain. Record your decisions and reasons so the agent can turn recurring patterns into a decision skill.
+3. **Give a persistent agent responsibility for asynchronous communication.** It handles the whole exchange, avoids duplicate questions and routes replies back to the requesting agents. They can keep working while they wait.
+4. **Schedule local checks and wake agents selectively.** Let scripts do the routine polling and record failures. Call the model only when a result needs judgment.
+5. **See every session in one window.** Give each session a row showing its status. Open the one that needs you, make a decision and return to the same overview.
+6. **Have AI lead regular retrospectives.** The agent revisits boards, cards and decisions. In shadow mode, it records what it would do before seeing your decision, without taking action. Review disagreements together to improve both the skill and your own judgment.
+
+**Daily Praxis permission rule** — An agent needs authorization to send a message. It identifies itself when it writes on your behalf.
+
+## Install
+
+Run the same commands on macOS and Linux. The [installer](install.sh) detects the operating system and CPU. It sets up a local vault and Claude-Mem, then uses Docker to build the scheduler image. Install Docker with Compose v2 first. On a Linux server without a display, it skips Obsidian Desktop.
+
+```bash
+./install.sh
+./install.sh --check
+```
+
+See the [setup guide](install/README.md) for prerequisites and desktop options. The installer leaves services and schedules alone.
 
 ## Try the first practice
 
-The installer prepares a local workspace on Apple Silicon Macs. You can start with Obsidian alone. See the [setup guide](install/README.md) for prerequisites, the optional Claude-Mem bundle, the Dagu scheduler and installation checks.
+For just the vault and Obsidian, run this instead of the full installation.
 
 ```bash
 ./install/install-obsidian.sh
 ```
 
-Follow [Obsidian tips for Mac](docs/obsidian-tips.md) to launch the app, check privacy settings and duplicate the example board for a real task.
+Follow [Obsidian tips](docs/obsidian-tips.md) to launch the app, check privacy settings and duplicate the example board for a real task.
 
-Before you start, write down the question and the evidence. Afterward, record what you decided and why. Reopen the board tomorrow and see if you can resume without rereading the chat.
+Ask the agent to open the board before it starts and update it as it works. If you’re trying the exercise by hand, map the question, evidence and decisions yourself. Reopen the board tomorrow and see if you can explain what changed and why without rereading the chat.
 
 ## Optional bootstrap skills
 
@@ -64,12 +78,14 @@ This installs both skills for Codex and Claude Code. See the [skills guide](docs
 
 ## Prepare the local scheduler
 
-The [Dagu setup guide](install/README.md#set-up-the-local-scheduler) covers installation, version checks and an optional test using a disposable workflow.
+The [scheduler guide](install/README.md#set-up-the-local-scheduler) explains how the same Linux container runs on both hosts. To build just the image and exercise a disposable workflow, run these commands.
 
 ```bash
 ./install/install-dagu.sh
-./install/install-dagu.sh --check
+./tests/synthetic/check-dagu.sh
 ```
+
+For your own deployment, put the private files in `local/` at the root of this checkout. The [setup guide](install/README.md#connect-a-private-deployment) shows how to try the example and create the folder safely.
 
 **Current scope** — You can maintain boards manually or with an agent you invoke. The installers start no services or agents and create no schedules. Live capture, automatic notes and team sharing remain off.
 

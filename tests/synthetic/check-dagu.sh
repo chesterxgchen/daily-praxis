@@ -4,10 +4,13 @@ set -euo pipefail
 [[ $# -eq 0 ]] || { echo "Usage: $0" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 "$here/../../install/install-dagu.sh" --check
-bin="$HOME/.local/bin/dagu"
+docker run --rm --pull=never --network none --read-only --tmpfs /tmp:mode=1777 \
+  -i daily-praxis:local bash -s <<'CONTAINER'
+set -euo pipefail
+bin=/usr/local/bin/dagu
 
 umask 077
-work=$(mktemp -d /private/tmp/daily-praxis-dagu.XXXXXXXX)
+work=$(mktemp -d "${TMPDIR:-/tmp}/daily-praxis-dagu.XXXXXXXX")
 pid=
 stop_scheduler() {
   if [[ -n "$pid" ]]; then
@@ -26,7 +29,7 @@ trap 'exit 1' HUP INT TERM
 cd "$work"
 mkdir -p home/.dagu/dags tmp
 # A fresh environment isolates credentials, contexts and Dagu path overrides.
-dagu=(/usr/bin/env -i HOME="$work/home" DAGU_HOME="$work/home/.dagu" TMPDIR="$work/tmp" PATH=/usr/bin:/bin "$bin")
+dagu=(/usr/bin/env -i HOME="$work/home" DAGU_HOME="$work/home/.dagu" TMPDIR="$work/tmp" PATH=/usr/local/bin:/usr/bin:/bin "$bin")
 cat > home/.dagu/config.yaml <<'YAML'
 host: "127.0.0.1"
 tz: UTC
@@ -38,7 +41,7 @@ scheduler:
 YAML
 
 # One UTC slot eight hours ago, outside the release's generated six-hour default.
-slot=$(/bin/date -u -v-8H '+%M %H * * *')
+slot=$(python3 -c 'from datetime import datetime, timedelta, timezone; print((datetime.now(timezone.utc) - timedelta(hours=8)).strftime("%M %H * * *"))')
 cat > home/.dagu/dags/marker.yaml <<YAML
 schedule: "$slot"
 catchup_window: 12h
@@ -53,7 +56,7 @@ YAML
 pid=$!
 # The marker can appear before the run has been committed to history.
 run_status() {
-  "${dagu[@]}" history "$1" --format json | /usr/bin/plutil -extract 0.status raw -o - -
+  "${dagu[@]}" history "$1" --format json | python3 -c 'import json, sys; rows = json.load(sys.stdin); print(rows[0]["status"] if rows else "")'
 }
 status=
 for ((i=0; i<30; i++)); do
@@ -85,3 +88,4 @@ if [[ $(run_status failure) != failed ]]; then
   exit 1
 fi
 echo "PASS failed step returned an error and recorded failure."
+CONTAINER
